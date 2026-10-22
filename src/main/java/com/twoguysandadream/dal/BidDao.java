@@ -6,8 +6,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,7 +19,6 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import com.google.common.collect.ImmutableListMultimap;
-import com.google.common.collect.ImmutableMap;
 import com.twoguysandadream.core.Bid;
 import com.twoguysandadream.core.BidRepository;
 import com.twoguysandadream.core.Player;
@@ -25,6 +26,11 @@ import com.twoguysandadream.core.Position;
 
 @Repository
 public class BidDao implements BidRepository {
+
+    /**
+     * Stands in for a missing team when matching existing bids. Team ids are auto-incremented from 1.
+     */
+    private static final long NO_TEAM = 0L;
 
     @Value("${bid.findAll}")
     private String findAllQuery;
@@ -34,6 +40,8 @@ public class BidDao implements BidRepository {
     private String saveBidQuery;
     @Value("${bid.create}")
     private String createBidQuery;
+    @Value("${bid.replace}")
+    private String replaceQuery;
     @Value("${bid.remove}")
     private String removeQuery;
 
@@ -74,24 +82,45 @@ public class BidDao implements BidRepository {
     }
 
     @Override
-    public void remove(long leagueId, long playerId) {
+    public boolean replace(long leagueId, Bid existing, Bid replacement) {
 
-        Map<String, Long> params = ImmutableMap.<String, Long>builder()
-                .put("leagueId", leagueId)
-                .put("playerId", playerId)
-                .build();
+        Map<String, Object> params = getParams(leagueId, replacement);
+        params.putAll(getExistingBidParams(existing));
 
-        jdbcTemplate.update(removeQuery, params);
+        return jdbcTemplate.update(replaceQuery, params) > 0;
+    }
+
+    @Override
+    public boolean remove(long leagueId, Bid bid) {
+
+        Map<String, Object> params = getExistingBidParams(bid);
+        params.put("leagueId", leagueId);
+        params.put("playerId", bid.getPlayer().getId());
+
+        return jdbcTemplate.update(removeQuery, params) > 0;
     }
 
     private Map<String, Object> getParams(long leagueId, Bid bid) {
-        return ImmutableMap.<String,Object>builder()
-            .put("leagueId", leagueId)
-            .put("playerId", bid.getPlayer().getId())
-            .put("teamId", bid.getTeamId())
-            .put("amount", bid.getAmount())
-            .put("expirationTime", bid.getExpirationTime())
-            .build();
+
+        // Not an ImmutableMap, because a bid with no leading team has a null teamId.
+        Map<String, Object> params = new HashMap<>();
+        params.put("leagueId", leagueId);
+        params.put("playerId", bid.getPlayer().getId());
+        params.put("teamId", bid.getTeamId());
+        params.put("amount", bid.getAmount());
+        params.put("expirationTime", bid.getExpirationTime());
+        return params;
+    }
+
+    /**
+     * Parameters used to match the stored bid against the expected existing bid.
+     */
+    private Map<String, Object> getExistingBidParams(Bid existing) {
+
+        Map<String, Object> params = new HashMap<>();
+        params.put("existingAmount", existing.getAmount());
+        params.put("existingTeamId", Optional.ofNullable(existing.getTeamId()).orElse(NO_TEAM));
+        return params;
     }
 
     private static String decodeString(String string) {
@@ -112,7 +141,7 @@ public class BidDao implements BidRepository {
             BigDecimal amount = rs.getBigDecimal("price");
             long expirationTime = rs.getLong("time");
 
-            long teamId = rs.getLong("teamId");
+            Long teamId = rs.getObject("teamId", Long.class);
             String team = rs.getString("team");
 
             long id = rs.getLong("playerid");

@@ -2,17 +2,20 @@ package com.twoguysandadream.core;
 
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import com.twoguysandadream.core.exception.AuctionExpiredException;
+import com.twoguysandadream.core.exception.BidConflictException;
 import com.twoguysandadream.core.exception.InsufficientBidException;
 import com.twoguysandadream.core.exception.InsufficientFundsException;
 import com.twoguysandadream.core.exception.RosterFullException;
 
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.math.BigDecimal;
 import java.util.Collection;
@@ -24,12 +27,14 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.junit.Assert.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @RunWith(MockitoJUnitRunner.class)
 public class BidServiceTest {
 
     private static final long LEAGUE_ID = 123;
+    private static final long OTHER_LEAGUE_ID = 456;
     private static final long TEAM_ID = 111;
     private static final long PLAYER_ID = 321;
 
@@ -40,8 +45,206 @@ public class BidServiceTest {
     @Mock LeagueRepository leagueRepository;
     @Mock BidRepository bidRepository;
     @Mock PlayerRepository playerRepository;
+    @Mock TeamRepository teamRepository;
+    @Mock RosteredPlayerRepository rosteredPlayerRepository;
 
-    @InjectMocks private BidService bidService;
+    private BidService bidService;
+
+    @Before
+    public void setUp() {
+
+        bidService = new BidService(leagueRepository, bidRepository, playerRepository, teamRepository,
+            rosteredPlayerRepository, TransactionOperations.withoutTransaction());
+    }
+
+    /**
+     * A player nominated by the commissioner has no leading team. Any team should be able to bid on them.
+     */
+    @Test
+    public void testAcceptBid_noLeadingTeam() throws Exception {
+
+        Bid bid = new Bid(null, null, createPlayer(PLAYER_ID), BigDecimal.ZERO, future(60));
+
+        createLeague(Collections.emptyList(), Collections.singletonList(bid));
+
+        bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, MIN_BID);
+
+        ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
+        verify(bidRepository).replace(eq(LEAGUE_ID), eq(bid), captor.capture());
+
+        assertEquals("Unexpected team making bid.", (Long) TEAM_ID, captor.getValue().getTeamId());
+        assertEquals("Unexpected bid amount.", MIN_BID, captor.getValue().getAmount());
+    }
+
+    /**
+     * Another team's open bid with no leading team must not break the roster and funds checks.
+     */
+    @Test
+    public void testAcceptBid_otherBidWithNoLeadingTeam() throws Exception {
+
+        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, future(60));
+        Bid nomination = new Bid(null, null, createPlayer(PLAYER_ID + 1), BigDecimal.ZERO, future(60));
+
+        createLeague(Collections.emptyList(), ImmutableList.of(bid, nomination));
+
+        bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN);
+
+        verify(bidRepository).replace(eq(LEAGUE_ID), eq(bid), any(Bid.class));
+    }
+
+    /**
+     * If another bid is accepted between reading the auction and saving this bid, this bid must be rejected rather
+     * than overwriting the other one.
+     */
+    @Test(expected = BidConflictException.class)
+    public void testAcceptBid_concurrentBid() throws Exception {
+
+        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, future(60));
+
+        createLeague(Collections.emptyList(), Collections.singletonList(bid));
+        when(bidRepository.replace(eq(LEAGUE_ID), eq(bid), any(Bid.class))).thenReturn(false);
+
+        bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN);
+    }
+
+    @Test
+    public void testAddPlayer() throws Exception {
+
+        createLeague(Collections.emptyList(), Collections.emptyList());
+        when(playerRepository.findOne(PLAYER_ID)).thenReturn(Optional.of(createPlayer(PLAYER_ID)));
+        when(teamRepository.decrementAdds(LEAGUE_ID, TEAM_ID)).thenReturn(true);
+
+        bidService.addPlayer(LEAGUE_ID, TEAM_ID, PLAYER_ID);
+
+        verify(teamRepository).decrementAdds(LEAGUE_ID, TEAM_ID);
+        ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
+        verify(bidRepository).create(eq(LEAGUE_ID), captor.capture());
+        assertEquals("Unexpected player added.", PLAYER_ID, captor.getValue().getPlayer().getId());
+        assertEquals("Unexpected team adding player.", (Long) TEAM_ID, captor.getValue().getTeamId());
+        assertEquals("Unexpected initial bid.", MIN_BID, captor.getValue().getAmount());
+    }
+
+    /**
+     * The team's adds can be used up by a concurrent request after the league was read. The add must be claimed
+     * atomically before the player is put up for auction.
+     */
+    @Test
+    public void testAddPlayer_addsUsedConcurrently() throws Exception {
+
+        createLeague(Collections.emptyList(), Collections.emptyList());
+        when(playerRepository.findOne(PLAYER_ID)).thenReturn(Optional.of(createPlayer(PLAYER_ID)));
+        when(teamRepository.decrementAdds(LEAGUE_ID, TEAM_ID)).thenReturn(false);
+
+        try {
+            bidService.addPlayer(LEAGUE_ID, TEAM_ID, PLAYER_ID);
+            fail("Expected the add to be rejected.");
+        } catch (IllegalStateException e) {
+            // expected
+        }
+
+        verify(bidRepository, never()).create(anyLong(), any(Bid.class));
+    }
+
+    @Test
+    public void testClearExpired() {
+
+        Bid bid = createBid(PLAYER_ID, TEAM_ID, BigDecimal.TEN, past(1));
+        createLeague(Collections.emptyList(), Collections.singletonList(bid));
+        when(bidRepository.findAll()).thenReturn(ImmutableMap.of(LEAGUE_ID, Collections.singletonList(bid)));
+        when(bidRepository.remove(LEAGUE_ID, bid)).thenReturn(true);
+
+        bidService.clearExpired();
+
+        ArgumentCaptor<RosteredPlayer> captor = ArgumentCaptor.forClass(RosteredPlayer.class);
+        verify(rosteredPlayerRepository).save(eq(LEAGUE_ID), eq(TEAM_ID), captor.capture());
+        assertEquals("Unexpected player won.", PLAYER_ID, captor.getValue().getPlayer().getId());
+        assertEquals("Unexpected price.", BigDecimal.TEN, captor.getValue().getCost());
+        verify(teamRepository).incrementAdds(LEAGUE_ID, TEAM_ID);
+    }
+
+    @Test
+    public void testClearExpired_notExpired() {
+
+        Bid bid = createBid(PLAYER_ID, TEAM_ID, BigDecimal.TEN, future(60));
+        createLeague(Collections.emptyList(), Collections.singletonList(bid));
+        when(bidRepository.findAll()).thenReturn(ImmutableMap.of(LEAGUE_ID, Collections.singletonList(bid)));
+
+        bidService.clearExpired();
+
+        verify(bidRepository, never()).remove(anyLong(), any(Bid.class));
+        verifyNoInteractions(rosteredPlayerRepository);
+    }
+
+    /**
+     * An auction that expires with no leading team is removed without awarding the player to anyone.
+     */
+    @Test
+    public void testClearExpired_noLeadingTeam() {
+
+        Bid bid = new Bid(null, null, createPlayer(PLAYER_ID), BigDecimal.ZERO, past(1));
+        createLeague(Collections.emptyList(), Collections.singletonList(bid));
+        when(bidRepository.findAll()).thenReturn(ImmutableMap.of(LEAGUE_ID, Collections.singletonList(bid)));
+        when(bidRepository.remove(LEAGUE_ID, bid)).thenReturn(true);
+
+        bidService.clearExpired();
+
+        verify(bidRepository).remove(LEAGUE_ID, bid);
+        verifyNoInteractions(rosteredPlayerRepository);
+        verify(teamRepository, never()).incrementAdds(anyLong(), anyLong());
+    }
+
+    /**
+     * If the bid changed after it was read (e.g. a last second bid was accepted), the auction must not be awarded
+     * using the stale bid.
+     */
+    @Test
+    public void testClearExpired_bidChanged() {
+
+        Bid bid = createBid(PLAYER_ID, TEAM_ID, BigDecimal.TEN, past(1));
+        League league = createLeague(Collections.emptyList(), Collections.singletonList(bid));
+        lenient().when(teamRepository.findOne(LEAGUE_ID, TEAM_ID)).thenReturn(Optional.of(league.getTeams().get(0)));
+        when(bidRepository.findAll()).thenReturn(ImmutableMap.of(LEAGUE_ID, Collections.singletonList(bid)));
+        when(bidRepository.remove(LEAGUE_ID, bid)).thenReturn(false);
+
+        bidService.clearExpired();
+
+        verifyNoInteractions(rosteredPlayerRepository);
+        verify(teamRepository, never()).incrementAdds(anyLong(), anyLong());
+    }
+
+    /**
+     * A failure closing one auction must not prevent other auctions from being closed.
+     */
+    @Test
+    public void testClearExpired_failureDoesNotBlockOtherLeagues() {
+
+        Bid failing = createBid(PLAYER_ID, TEAM_ID, BigDecimal.ONE, past(1));
+        Bid other = createBid(PLAYER_ID, TEAM_ID, BigDecimal.TEN, past(1));
+        createLeague(LEAGUE_ID, Collections.emptyList(), Collections.singletonList(failing), League.DraftStatus.OPEN);
+        createLeague(OTHER_LEAGUE_ID, Collections.emptyList(), Collections.singletonList(other),
+            League.DraftStatus.OPEN);
+        when(bidRepository.findAll()).thenReturn(ImmutableMap.of(
+            LEAGUE_ID, Collections.singletonList(failing),
+            OTHER_LEAGUE_ID, Collections.singletonList(other)));
+        when(bidRepository.remove(LEAGUE_ID, failing)).thenThrow(new RuntimeException("database failure"));
+        when(bidRepository.remove(OTHER_LEAGUE_ID, other)).thenReturn(true);
+
+        bidService.clearExpired();
+
+        verify(rosteredPlayerRepository).save(eq(OTHER_LEAGUE_ID), eq(TEAM_ID), any(RosteredPlayer.class));
+    }
+
+    @Test
+    public void testClearExpired_paused() {
+
+        Bid bid = createBid(PLAYER_ID, TEAM_ID, BigDecimal.TEN, past(1));
+        createLeague(Collections.emptyList(), Collections.singletonList(bid), League.DraftStatus.PAUSED);
+        when(bidRepository.findAll()).thenReturn(ImmutableMap.of(LEAGUE_ID, Collections.singletonList(bid)));
+
+        bidService.clearExpired();
+
+        verify(bidRepository, never()).remove(anyLong(), any(Bid.class));
+    }
 
     @Test
     public void testAcceptBid() throws Exception {
@@ -55,7 +258,7 @@ public class BidServiceTest {
         bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, amount);
 
         ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
-        verify(bidRepository).save(eq(LEAGUE_ID), captor.capture());
+        verify(bidRepository).replace(eq(LEAGUE_ID), any(Bid.class), captor.capture());
 
         assertEquals("Unexpected player bid on.", PLAYER_ID, captor.getValue().getPlayer().getId());
         assertEquals("Unexpected team making bid.", (Long) TEAM_ID, captor.getValue().getTeamId());
@@ -74,7 +277,7 @@ public class BidServiceTest {
         bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, amount);
 
         ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
-        verify(bidRepository).save(eq(LEAGUE_ID), captor.capture());
+        verify(bidRepository).replace(eq(LEAGUE_ID), any(Bid.class), captor.capture());
 
         assertEquals("Unexpected player bid on.", PLAYER_ID, captor.getValue().getPlayer().getId());
         assertEquals("Unexpected team making bid.", (Long) TEAM_ID, captor.getValue().getTeamId());
@@ -93,7 +296,7 @@ public class BidServiceTest {
         bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, amount);
 
         ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
-        verify(bidRepository).save(eq(LEAGUE_ID), captor.capture());
+        verify(bidRepository).replace(eq(LEAGUE_ID), any(Bid.class), captor.capture());
 
         assertEquals("Unexpected player bid on.", PLAYER_ID, captor.getValue().getPlayer().getId());
         assertEquals("Unexpected team making bid.", (Long) TEAM_ID, captor.getValue().getTeamId());
@@ -277,7 +480,7 @@ public class BidServiceTest {
         bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, amount);
 
         ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
-        verify(bidRepository).save(eq(LEAGUE_ID), captor.capture());
+        verify(bidRepository).replace(eq(LEAGUE_ID), any(Bid.class), captor.capture());
 
         assertEquals("Unexpected expiration time.", expirationTime, captor.getValue().getExpirationTime());
     }
@@ -296,7 +499,7 @@ public class BidServiceTest {
         bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, amount);
 
         ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
-        verify(bidRepository).save(eq(LEAGUE_ID), captor.capture());
+        verify(bidRepository).replace(eq(LEAGUE_ID), any(Bid.class), captor.capture());
 
         assertTrue("Expiration time should have been extended.",
             (captor.getValue().getExpirationTime() - future(60)) < 100);
@@ -348,11 +551,19 @@ public class BidServiceTest {
 
     private League createLeague(Collection<RosteredPlayer> roster, List<Bid> openBids, League.DraftStatus status) {
 
+        return createLeague(LEAGUE_ID, roster, openBids, status);
+    }
+
+    private League createLeague(long leagueId, Collection<RosteredPlayer> roster, List<Bid> openBids,
+            League.DraftStatus status) {
+
         LeagueSettings settings = createSettings();
         List<Team> teams = createTeams(roster);
-        League league = new League(LEAGUE_ID, "leagueName", settings, openBids, teams, status,
+        League league = new League(leagueId, "leagueName", settings, openBids, teams, status,
                 League.DraftType.AUCTION);
-        when(leagueRepository.findOne(LEAGUE_ID)).thenReturn(Optional.of(league));
+        when(leagueRepository.findOne(leagueId)).thenReturn(Optional.of(league));
+        // Not every test reaches the point of saving the bid.
+        lenient().when(bidRepository.replace(eq(leagueId), any(Bid.class), any(Bid.class))).thenReturn(true);
         return league;
     }
 

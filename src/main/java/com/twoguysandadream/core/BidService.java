@@ -1,6 +1,7 @@
 package com.twoguysandadream.core;
 
 import com.twoguysandadream.core.exception.AuctionExpiredException;
+import com.twoguysandadream.core.exception.BidConflictException;
 import com.twoguysandadream.core.exception.BidException;
 import com.twoguysandadream.core.exception.InsufficientBidException;
 import com.twoguysandadream.core.exception.InsufficientFundsException;
@@ -13,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.math.BigDecimal;
 import java.util.Collection;
@@ -32,16 +34,19 @@ public class BidService {
     private final PlayerRepository playerRepository;
     private final TeamRepository teamRepository;
     private final RosteredPlayerRepository rosteredPlayerRepository;
+    private final TransactionOperations transactionOperations;
 
     @Autowired
     public BidService(LeagueRepository leagueRepository, BidRepository bidRepository, PlayerRepository playerRepository,
-        TeamRepository teamRepository, RosteredPlayerRepository rosteredPlayerRepository) {
+        TeamRepository teamRepository, RosteredPlayerRepository rosteredPlayerRepository,
+        TransactionOperations transactionOperations) {
 
         this.leagueRepository = leagueRepository;
         this.bidRepository = bidRepository;
         this.playerRepository = playerRepository;
         this.teamRepository = teamRepository;
         this.rosteredPlayerRepository = rosteredPlayerRepository;
+        this.transactionOperations = transactionOperations;
     }
 
     @Transactional
@@ -64,8 +69,10 @@ public class BidService {
         long expirationTime = getExpirationTime(league, existingBid);
         Bid newBid = new Bid(teamId, team.getName(), existingBid.getPlayer(), amount, expirationTime);
 
-        LOG.info("Saving successful bid of ${} for {} by {}.", amount, newBid.getPlayer().getName(), newBid.getTeam());
-        bidRepository.save(leagueId, newBid);
+        if (!bidRepository.replace(leagueId, existingBid, newBid)) {
+            throw new BidConflictException(playerId);
+        }
+        LOG.info("Saved successful bid of ${} for {} by {}.", amount, newBid.getPlayer().getName(), newBid.getTeam());
     }
 
     @Transactional
@@ -79,17 +86,19 @@ public class BidService {
 
         validateAvailable(league, playerId);
         validateRosterSpace(team, null, league);
-        validateAdds(team);
+        Player player = getPlayer(playerId);
+        useAdd(leagueId, team);
 
-        Bid bid = new Bid(teamId, team.getName(), getPlayer(playerId), INITIAL_BID,
-            league.getSettings().getExpirationTime());
+        Bid bid = new Bid(teamId, team.getName(), player, INITIAL_BID, league.getSettings().getExpirationTime());
 
         bidRepository.create(leagueId, bid);
-        removeAdd(leagueId, team);
     }
 
+    /**
+     * Close any expired auctions. This is intentionally not transactional; each auction is closed in its own
+     * transaction so that a failure closing one does not prevent the others from closing.
+     */
     @Scheduled(fixedRate = 100L)
-    @Transactional
     public void clearExpired() {
 
         Map<Long, Collection<Bid>> openBids = bidRepository.findAll();
@@ -104,27 +113,42 @@ public class BidService {
 
                 openBids.get(leagueId).stream()
                         .filter(b -> isExpired(b, League.DraftStatus.OPEN))
-                        .forEach(b -> clearExpired(leagueId, b));
+                        .forEach(b -> closeAuction(leagueId, b));
             }
             else {
-                LOG.warn("Skipping expiration for league {} because draft status is {}.", leagueId,
+                // This runs every 100ms, so only log at debug level.
+                LOG.debug("Skipping expiration for league {} because draft status is {}.", leagueId,
                         league.map(League::getDraftStatusDescription).orElse("unknown."));
             }
         }
     }
 
-    private void clearExpired(long leagueId, Bid bid) {
+    private void closeAuction(long leagueId, Bid bid) {
 
-        Optional<Long> teamId = Optional.ofNullable(bid.getTeamId());
-        teamId.flatMap(t -> teamRepository.findOne(leagueId, t)).ifPresent(t -> {
-            LOG.info("{} won by {} for ${}.", bid.getPlayer().getName(), t.getName(), bid.getAmount());
-            rosteredPlayerRepository.save(leagueId, t.getId(), toRosteredPlayer(bid));
-            Team updated = new Team(t.getId(), t.getName(), t.getRoster(), t.getBudgetAdjustment(), t.getAdds() + 1,
-                    t.isCommissioner());
-            teamRepository.update(leagueId, updated);
-        });
+        try {
+            transactionOperations.executeWithoutResult(status -> awardPlayer(leagueId, bid));
+        } catch (RuntimeException e) {
+            LOG.error("Failed to close auction for {} in league {}.", bid.getPlayer().getName(), leagueId, e);
+        }
+    }
 
-        bidRepository.remove(leagueId, bid.getPlayer().getId());
+    private void awardPlayer(long leagueId, Bid bid) {
+
+        // The bid is only removed if it is unchanged since it was read, so a bid accepted in the meantime is never
+        // awarded using the stale amount or team.
+        if (!bidRepository.remove(leagueId, bid)) {
+            LOG.info("Auction for {} changed before it could be closed.", bid.getPlayer().getName());
+            return;
+        }
+
+        if (bid.getTeamId() == null) {
+            LOG.info("{} expired with no bids.", bid.getPlayer().getName());
+            return;
+        }
+
+        LOG.info("{} won by {} for ${}.", bid.getPlayer().getName(), bid.getTeam(), bid.getAmount());
+        rosteredPlayerRepository.save(leagueId, bid.getTeamId(), toRosteredPlayer(bid));
+        teamRepository.incrementAdds(leagueId, bid.getTeamId());
     }
 
     private boolean isExpired(Bid bid, League.DraftStatus status) {
@@ -137,12 +161,12 @@ public class BidService {
         return new RosteredPlayer(bid.getPlayer(), bid.getAmount());
     }
 
-    private void removeAdd(long leagueId, Team team) {
+    private void useAdd(long leagueId, Team team) {
 
-        int adds = team.getAdds() - 1;
-        Team updated = new Team(team.getId(), team.getName(), team.getRoster(), team.getBudgetAdjustment(), adds,
-                team.isCommissioner());
-        teamRepository.update(leagueId, updated);
+        // Checked against the stored count rather than the team read earlier, in case the add was used concurrently.
+        if (!teamRepository.decrementAdds(leagueId, team.getId())) {
+            throw new IllegalStateException("Team " + team.getName() + " does not have any adds available.");
+        }
     }
 
     public void addPlayerAsCommisioner(long leagueId, long teamId, long playerId) throws BidException {
@@ -161,10 +185,12 @@ public class BidService {
         bidRepository.create(leagueId, bid);
     }
 
-    private void validateAdds(Team team) {
-        if (team.getAdds() < 1) {
-            throw new IllegalStateException("Team " + team.getName() + " does not have any adds available.");
-        }
+    /**
+     * Null-safe, since a player put up for auction by the commissioner has no leading team.
+     */
+    private boolean isLeadingTeam(Team team, Bid bid) {
+
+        return Long.valueOf(team.getId()).equals(bid.getTeamId());
     }
 
     private void validateAvailable(League league, long playerId) throws AuctionExpiredException {
@@ -186,12 +212,12 @@ public class BidService {
 
     private void validateRosterSpace(Team team, Bid existingBid, League league) throws RosterFullException {
 
-        if (existingBid != null && existingBid.getTeamId() == team.getId()) {
+        if (existingBid != null && isLeadingTeam(team, existingBid)) {
             return;
         }
 
         int availableSpaces = league.getTeamStatistics().get(team.getId()).getOpenRosterSpots();
-        long openBids = league.getAuctionBoard().stream().filter((b) -> b.getTeamId() == team.getId()).count();
+        long openBids = league.getAuctionBoard().stream().filter((b) -> isLeadingTeam(team, b)).count();
 
         if (availableSpaces <= openBids) {
             throw new RosterFullException();
@@ -211,7 +237,7 @@ public class BidService {
         Map<Long, TeamStatistics> map = league.getTeamStatistics();
         TeamStatistics statistics = map.get(team.getId());
         BigDecimal adjustment = allOpenBids.stream()
-            .filter((b) -> b.getTeamId() == team.getId())
+            .filter((b) -> isLeadingTeam(team, b))
             .filter(b -> existingBid == null || b.getPlayer().getId() != existingBid.getPlayer().getId())
             .map(Bid::getAmount)
             .reduce(BigDecimal.ZERO, BigDecimal::add);

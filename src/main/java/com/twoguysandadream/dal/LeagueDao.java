@@ -124,7 +124,7 @@ public class LeagueDao implements LeagueRepository {
     private LeagueSettings getSettings(LeagueMetadata metadata) {
         int rosterSize = getRosterSize(metadata);
         return new LeagueSettings(rosterSize, metadata.getSalary_cap(), metadata.getAuction_length(),
-            metadata.getBid_time_ext(), metadata.getBid_time_ext());
+            metadata.getBid_time_ext(), metadata.getBid_time_buff());
     }
 
     private List<Team> getTeams(long leagueId) {

@@ -39,6 +39,10 @@ public class TeamDao implements TeamRepository {
     private String findByOwnerQuery;
     @Value("${team.save}")
     private String saveQuery;
+    @Value("${team.incrementAdds}")
+    private String incrementAddsQuery;
+    @Value("${team.decrementAdds}")
+    private String decrementAddsQuery;
     @Value("${team.findRosters}")
     private String findRostersQuery;
 
@@ -92,6 +96,26 @@ public class TeamDao implements TeamRepository {
     @Override public void update(long leagueId, Team team) {
 
         jdbcTemplate.update(saveQuery, buildParams(leagueId, team));
+    }
+
+    @Override
+    public void incrementAdds(long leagueId, long teamId) {
+
+        jdbcTemplate.update(incrementAddsQuery, buildTeamParams(leagueId, teamId));
+    }
+
+    @Override
+    public boolean decrementAdds(long leagueId, long teamId) {
+
+        return jdbcTemplate.update(decrementAddsQuery, buildTeamParams(leagueId, teamId)) > 0;
+    }
+
+    private Map<String, Long> buildTeamParams(long leagueId, long teamId) {
+
+        return ImmutableMap.<String, Long>builder()
+            .put("leagueId", leagueId)
+            .put("teamId", teamId)
+            .build();
     }
 
     private SqlParameterSource buildParams(long leagueId, Team team) {

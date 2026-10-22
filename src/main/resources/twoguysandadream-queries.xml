@@ -46,6 +46,19 @@
        WHERE leagueid = :leagueId
          AND id = :teamId
     ]]></entry>
+    <entry key="team.incrementAdds"><![CDATA[
+       UPDATE teams
+       SET num_adds = num_adds + 1
+       WHERE leagueid = :leagueId
+         AND id = :teamId
+    ]]></entry>
+    <entry key="team.decrementAdds"><![CDATA[
+       UPDATE teams
+       SET num_adds = num_adds - 1
+       WHERE leagueid = :leagueId
+         AND id = :teamId
+         AND num_adds > 0
+    ]]></entry>
     <entry key="team.findRosters"><![CDATA[
        SELECT p.playerid,p.name,p.position,p.team AS realTeam,p.`rank`, pw.price,t.id AS teamId
        FROM players_won pw
@@ -65,19 +78,19 @@
        SELECT name FROM passwd WHERE id=:userId
     ]]></entry>
     <entry key="bid.findAll"><![CDATA[
-       SELECT ap.leagueId,p.playerid,p.name,p.position,p.team AS realTeam, p.`rank`, t.id AS teamId,t.name AS team,ap.price,ap.time
+       SELECT ap.leagueId,p.playerid,p.name,p.position,p.team AS realTeam, p.`rank`, ap.teamid AS teamId,t.name AS team,ap.price,ap.time
        FROM auction_players ap
        JOIN players p
          ON ap.playerid=p.playerid
-       JOIN teams t
+       LEFT JOIN teams t
          ON ap.teamid=t.id
     ]]></entry>
     <entry key="bid.findAllByLeague"><![CDATA[
-       SELECT p.playerid,p.name,p.position,p.team AS realTeam, p.`rank`, t.id AS teamId,t.name AS team,ap.price,ap.time
+       SELECT p.playerid,p.name,p.position,p.team AS realTeam, p.`rank`, ap.teamid AS teamId,t.name AS team,ap.price,ap.time
        FROM auction_players ap
        JOIN players p
          ON ap.playerid=p.playerid
-       JOIN teams t
+       LEFT JOIN teams t
          ON ap.teamid=t.id
        WHERE ap.leagueid = :leagueId
     ]]></entry>
@@ -93,10 +106,24 @@
        VALUES
            (:playerId, :amount, :expirationTime,'NA', :teamId, :leagueId);
     ]]></entry>
+    <!--
+        bid.replace and bid.remove only apply if the stored bid still has the expected price and leading team, so a
+        concurrent bid is never silently overwritten or awarded with stale data. A missing team is compared as 0.
+    -->
+    <entry key="bid.replace"><![CDATA[
+       UPDATE auction_players
+       SET time=:expirationTime, teamid=:teamId, price=:amount
+       WHERE playerid=:playerId
+         AND leagueid=:leagueId
+         AND price=:existingAmount
+         AND COALESCE(teamid, 0)=:existingTeamId
+    ]]></entry>
     <entry key="bid.remove"><![CDATA[
        DELETE FROM auction_players
        WHERE playerid=:playerId
          AND leagueid=:leagueId
+         AND price=:existingAmount
+         AND COALESCE(teamid, 0)=:existingTeamId
     ]]></entry>
     <entry key="player.findOne"><![CDATA[
        SELECT playerid,name,position,team,`rank` FROM players WHERE playerid=:playerId AND active=1
