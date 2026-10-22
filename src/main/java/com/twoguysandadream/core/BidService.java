@@ -5,6 +5,8 @@ import com.twoguysandadream.core.exception.BidConflictException;
 import com.twoguysandadream.core.exception.BidException;
 import com.twoguysandadream.core.exception.InsufficientBidException;
 import com.twoguysandadream.core.exception.InsufficientFundsException;
+import com.twoguysandadream.core.exception.NoAddsRemainingException;
+import com.twoguysandadream.core.exception.NotFoundException;
 import com.twoguysandadream.core.exception.RosterFullException;
 import com.twoguysandadream.resources.AuthorizationException;
 
@@ -21,6 +23,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 @Service
 public class BidService {
@@ -53,10 +56,10 @@ public class BidService {
     public void acceptBid(long leagueId, long teamId, long playerId, BigDecimal amount) throws BidException {
 
         League league = leagueRepository.findOne(leagueId).orElseThrow(
-            () -> new IllegalArgumentException("No league with id " + leagueId));
+            () -> new NotFoundException("No league with id " + leagueId));
 
         Team team = league.getTeams().stream().filter((t) -> t.getId() == teamId).findFirst()
-            .orElseThrow(() -> new IllegalArgumentException("No team " + teamId + " exists in league " + leagueId));
+            .orElseThrow(() -> new NotFoundException("No team " + teamId + " exists in league " + leagueId));
 
         Bid existingBid = league.getAuctionBoard().stream().filter((b) -> b.getPlayer().getId() == playerId)
             .findAny().orElseThrow(() -> new AuctionExpiredException(playerId));
@@ -79,10 +82,10 @@ public class BidService {
     public void addPlayer(long leagueId, long teamId, long playerId) throws BidException {
 
         League league = leagueRepository.findOne(leagueId).orElseThrow(
-            () -> new IllegalArgumentException("No league with id " + leagueId));
+            () -> new NotFoundException("No league with id " + leagueId));
 
         Team team = league.getTeams().stream().filter((t) -> t.getId() == teamId).findFirst()
-            .orElseThrow(() -> new IllegalArgumentException("No team " + teamId + " exists in league " + leagueId));
+            .orElseThrow(() -> new NotFoundException("No team " + teamId + " exists in league " + leagueId));
 
         validateAvailable(league, playerId);
         validateRosterSpace(team, null, league);
@@ -102,7 +105,17 @@ public class BidService {
     public void clearExpired() {
 
         Map<Long, Collection<Bid>> openBids = bidRepository.findAll();
-        for (Long leagueId : openBids.keySet()) {
+        for (Map.Entry<Long, Collection<Bid>> leagueBids : openBids.entrySet()) {
+
+            long leagueId = leagueBids.getKey();
+            List<Bid> expiredBids = leagueBids.getValue().stream()
+                    .filter(b -> isExpired(b, League.DraftStatus.OPEN))
+                    .collect(Collectors.toList());
+
+            // Loading a league takes several queries, so skip leagues with nothing to close.
+            if (expiredBids.isEmpty()) {
+                continue;
+            }
 
             Optional<League> league = leagueRepository.findOne(leagueId);
 
@@ -111,9 +124,7 @@ public class BidService {
                     .filter(l -> l.getDraftType().equals(League.DraftType.AUCTION))
                     .isPresent()) {
 
-                openBids.get(leagueId).stream()
-                        .filter(b -> isExpired(b, League.DraftStatus.OPEN))
-                        .forEach(b -> closeAuction(leagueId, b));
+                expiredBids.forEach(b -> closeAuction(leagueId, b));
             }
             else {
                 // This runs every 100ms, so only log at debug level.
@@ -161,14 +172,15 @@ public class BidService {
         return new RosteredPlayer(bid.getPlayer(), bid.getAmount());
     }
 
-    private void useAdd(long leagueId, Team team) {
+    private void useAdd(long leagueId, Team team) throws NoAddsRemainingException {
 
         // Checked against the stored count rather than the team read earlier, in case the add was used concurrently.
         if (!teamRepository.decrementAdds(leagueId, team.getId())) {
-            throw new IllegalStateException("Team " + team.getName() + " does not have any adds available.");
+            throw new NoAddsRemainingException(team.getName());
         }
     }
 
+    @Transactional
     public void addPlayerAsCommisioner(long leagueId, long teamId, long playerId) throws BidException {
 
         teamRepository.findOne(leagueId, teamId)
@@ -176,7 +188,7 @@ public class BidService {
                 .orElseThrow(() -> new AuthorizationException("Must be commissioner to add player as commissioner."));
 
         League league = leagueRepository.findOne(leagueId).orElseThrow(
-            () -> new IllegalArgumentException("No league with id " + leagueId));
+            () -> new NotFoundException("No league with id " + leagueId));
 
         validateAvailable(league, playerId);
 
@@ -263,7 +275,7 @@ public class BidService {
     private Player getPlayer(long playerId) {
 
         return playerRepository.findOne(playerId)
-            .orElseThrow(() -> new IllegalArgumentException("No such player " + playerId));
+            .orElseThrow(() -> new NotFoundException("No such player " + playerId));
     }
 
     private long getExpirationTime(League league, Bid existingBid) {

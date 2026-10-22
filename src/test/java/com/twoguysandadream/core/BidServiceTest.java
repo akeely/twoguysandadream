@@ -7,6 +7,8 @@ import com.twoguysandadream.core.exception.AuctionExpiredException;
 import com.twoguysandadream.core.exception.BidConflictException;
 import com.twoguysandadream.core.exception.InsufficientBidException;
 import com.twoguysandadream.core.exception.InsufficientFundsException;
+import com.twoguysandadream.core.exception.NoAddsRemainingException;
+import com.twoguysandadream.core.exception.NotFoundException;
 import com.twoguysandadream.core.exception.RosterFullException;
 
 import org.junit.Before;
@@ -138,11 +140,36 @@ public class BidServiceTest {
         try {
             bidService.addPlayer(LEAGUE_ID, TEAM_ID, PLAYER_ID);
             fail("Expected the add to be rejected.");
-        } catch (IllegalStateException e) {
+        } catch (NoAddsRemainingException e) {
             // expected
         }
 
         verify(bidRepository, never()).create(anyLong(), any(Bid.class));
+    }
+
+    @Test(expected = NotFoundException.class)
+    public void testAddPlayer_unknownPlayer() throws Exception {
+
+        createLeague(Collections.emptyList(), Collections.emptyList());
+        when(playerRepository.findOne(PLAYER_ID)).thenReturn(Optional.empty());
+
+        bidService.addPlayer(LEAGUE_ID, TEAM_ID, PLAYER_ID);
+    }
+
+    @Test(expected = NotFoundException.class)
+    public void testAcceptBid_unknownLeague() throws Exception {
+
+        when(leagueRepository.findOne(LEAGUE_ID)).thenReturn(Optional.empty());
+
+        bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN);
+    }
+
+    @Test(expected = NotFoundException.class)
+    public void testAcceptBid_unknownTeam() throws Exception {
+
+        createLeague(Collections.emptyList(), Collections.emptyList());
+
+        bidService.acceptBid(LEAGUE_ID, TEAM_ID + 1, PLAYER_ID, BigDecimal.TEN);
     }
 
     @Test
@@ -166,13 +193,33 @@ public class BidServiceTest {
     public void testClearExpired_notExpired() {
 
         Bid bid = createBid(PLAYER_ID, TEAM_ID, BigDecimal.TEN, future(60));
-        createLeague(Collections.emptyList(), Collections.singletonList(bid));
         when(bidRepository.findAll()).thenReturn(ImmutableMap.of(LEAGUE_ID, Collections.singletonList(bid)));
 
         bidService.clearExpired();
 
         verify(bidRepository, never()).remove(anyLong(), any(Bid.class));
         verifyNoInteractions(rosteredPlayerRepository);
+    }
+
+    /**
+     * The expiration job runs every 100ms, so it should only load the leagues that have an expired auction.
+     */
+    @Test
+    public void testClearExpired_onlyLoadsLeaguesWithExpiredAuctions() {
+
+        Bid open = createBid(PLAYER_ID, TEAM_ID, BigDecimal.ONE, future(60));
+        Bid expired = createBid(PLAYER_ID, TEAM_ID, BigDecimal.TEN, past(1));
+        createLeague(OTHER_LEAGUE_ID, Collections.emptyList(), Collections.singletonList(expired),
+            League.DraftStatus.OPEN);
+        when(bidRepository.findAll()).thenReturn(ImmutableMap.of(
+            LEAGUE_ID, Collections.singletonList(open),
+            OTHER_LEAGUE_ID, Collections.singletonList(expired)));
+        when(bidRepository.remove(OTHER_LEAGUE_ID, expired)).thenReturn(true);
+
+        bidService.clearExpired();
+
+        verify(leagueRepository, never()).findOne(LEAGUE_ID);
+        verify(rosteredPlayerRepository).save(eq(OTHER_LEAGUE_ID), eq(TEAM_ID), any(RosteredPlayer.class));
     }
 
     /**

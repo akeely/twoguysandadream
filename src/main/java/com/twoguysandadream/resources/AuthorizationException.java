@@ -3,7 +3,10 @@ package com.twoguysandadream.resources;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ResponseStatus;
 
-@ResponseStatus(HttpStatus.UNAUTHORIZED)
+/**
+ * The user is logged in, but is not allowed to perform the action.
+ */
+@ResponseStatus(HttpStatus.FORBIDDEN)
 public class AuthorizationException extends RuntimeException {
 
     public AuthorizationException() {

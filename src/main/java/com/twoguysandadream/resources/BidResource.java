@@ -60,6 +60,10 @@ public class BidResource {
         @RequestBody NewBid amount, @AuthenticationPrincipal Object principal)
         throws BidException, MissingResourceException {
 
+        if (amount.amount == null) {
+            throw new InvalidArgumentException("A bid amount is required.");
+        }
+
         AuctionUser user = userRepository.findOrCreate(principal);
 
         LOGGER.info("Submitting bid of ${} for {} by {} ({}).", amount.amount, playerId, user.getUsername(),

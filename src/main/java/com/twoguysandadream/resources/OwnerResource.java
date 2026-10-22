@@ -19,13 +19,13 @@ public class OwnerResource {
     }
 
     @GetMapping("/me")
-    public Owner getOwner( @AuthenticationPrincipal Object principal) {
+    public Owner getOwner(@AuthenticationPrincipal Object principal) throws MissingResourceException {
 
         AuctionUser user = auctionUserRepository.findOrCreate(principal);
 
         return auctionUserRepository.findOwner(user.getId())
                 .map(Owner::new)
-                .orElseThrow(() -> new IllegalStateException("Must be logged in."));
+                .orElseThrow(() -> new MissingResourceException("owner [" + user.getId() + "]"));
     }
 
 
