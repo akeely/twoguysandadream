@@ -7,7 +7,8 @@ spring:
     cache: false
 
 logging:
-  file: build/logs/tgaad.log
+  file:
+    name: build/logs/tgaad.log
   level:
     ROOT: INFO
 

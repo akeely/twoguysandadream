@@ -18,10 +18,8 @@ import org.springframework.test.web.servlet.MockMvc;
 @RunWith(SpringRunner.class)
 @SpringBootTest(classes = Application.class, properties = {
     "spring.datasource.url=jdbc:h2:mem:app;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
-    "spring.datasource.driverClassName=org.h2.Driver",
     "spring.datasource.username=sa",
     "spring.datasource.password=",
-    "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
     // The migrations are MySQL specific, so create the tables used by the queries instead.
     "spring.flyway.enabled=false",
     "spring.sql.init.mode=always",

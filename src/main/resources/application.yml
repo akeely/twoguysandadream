@@ -1,18 +1,8 @@
 spring:
   datasource:
-    driverClassName: com.mysql.jdbc.Driver
     url: jdbc:mysql://localhost:3306/auction
     # Credentials are not checked in. Set SPRING_DATASOURCE_USERNAME and SPRING_DATASOURCE_PASSWORD (or use the dev
     # profile for a local database).
-    test-on-borrow: true
-    validation-query: SELECT 1
-
-  jpa:
-    database-platform: org.hibernate.dialect.MySQLDialect
-
-server:
-  tomcat:
-    access-log-enabled: true
 
 javascript:
   url: http://localhost:3000/static/js/bundle.js
