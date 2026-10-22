@@ -5,16 +5,17 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.config.annotation.web.configuration.WebSecurityConfigurerAdapter;
+import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.filter.ForwardedHeaderFilter;
 
-import javax.servlet.DispatcherType;
+import jakarta.servlet.DispatcherType;
 
 @Configuration
 @EnableWebSecurity
-public class SecurityConfig extends WebSecurityConfigurerAdapter {
+public class SecurityConfig {
 
     static final String LOGIN_PAGE = "/login";
 
@@ -29,22 +30,19 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter {
         return registration;
     }
 
-    @Override
-    protected void configure(HttpSecurity http) throws Exception {
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 
         http
-            .logout()
+            .logout(logout -> logout
                 .logoutUrl("/logout")
                 .logoutSuccessUrl(LOGIN_PAGE)
-                .invalidateHttpSession(true)
-                .and()
-            .authorizeRequests()
-                .antMatchers("/css/**").permitAll()
-                .antMatchers("/img/**").permitAll()
-                .antMatchers("/js/**").permitAll()
-                .antMatchers("/login").permitAll()
-                .anyRequest().authenticated()
-                .and()
-                .oauth2Login();
+                .invalidateHttpSession(true))
+            .authorizeHttpRequests(authorize -> authorize
+                .requestMatchers("/css/**", "/img/**", "/js/**", LOGIN_PAGE).permitAll()
+                .anyRequest().authenticated())
+            .oauth2Login(Customizer.withDefaults());
+
+        return http.build();
     }
 }

@@ -5,12 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.util.Collections;
-import java.util.Iterator;
 import java.util.Set;
 import java.util.TreeSet;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.Test;
 
 import com.google.common.collect.ImmutableSet;
@@ -20,7 +19,7 @@ import com.google.common.collect.ImmutableSet;
  */
 public class JsonContractTest {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
     private final Player player = new Player(1, "Player", Collections.singletonList(new Position("C")), "BOS", 7);
     private final RosteredPlayer rosteredPlayer = new RosteredPlayer(player, new BigDecimal("2.5"));
@@ -33,9 +32,9 @@ public class JsonContractTest {
 
         assertFields(json, "id", "name", "positions", "realTeam", "rank");
         assertEquals(1, json.get("id").asLong());
-        assertEquals("Player", json.get("name").asText());
-        assertEquals("C", json.get("positions").get(0).get("name").asText());
-        assertEquals("BOS", json.get("realTeam").asText());
+        assertEquals("Player", json.get("name").asString());
+        assertEquals("C", json.get("positions").get(0).get("name").asString());
+        assertEquals("BOS", json.get("realTeam").asString());
         assertEquals(7, json.get("rank").asInt());
     }
 
@@ -45,7 +44,7 @@ public class JsonContractTest {
         JsonNode json = MAPPER.valueToTree(new Position("C"));
 
         assertFields(json, "name");
-        assertEquals("C", json.get("name").asText());
+        assertEquals("C", json.get("name").asString());
     }
 
     @Test
@@ -65,7 +64,7 @@ public class JsonContractTest {
 
         assertFields(json, "id", "name", "roster", "budgetAdjustment", "adds", "commissioner");
         assertEquals(3, json.get("id").asLong());
-        assertEquals("Team", json.get("name").asText());
+        assertEquals("Team", json.get("name").asString());
         assertEquals(1, json.get("roster").get(0).get("player").get("id").asLong());
         assertDecimal(BigDecimal.ONE, json.get("budgetAdjustment"));
         assertEquals(2, json.get("adds").asInt());
@@ -101,7 +100,7 @@ public class JsonContractTest {
         assertEquals(expirationTime, json.get("expirationTime").asLong());
         assertEquals(1, json.get("player").get("id").asLong());
         assertEquals(3, json.get("teamId").asLong());
-        assertEquals("Team", json.get("team").asText());
+        assertEquals("Team", json.get("team").asString());
         assertTrue(json.get("secondsRemaining").asLong() > 50);
     }
 
@@ -121,10 +120,7 @@ public class JsonContractTest {
 
     private static void assertFields(JsonNode json, String... expected) {
 
-        Set<String> actual = new TreeSet<>();
-        for (Iterator<String> names = json.fieldNames(); names.hasNext(); ) {
-            actual.add(names.next());
-        }
+        Set<String> actual = new TreeSet<>(json.propertyNames());
         assertEquals(new TreeSet<>(ImmutableSet.copyOf(expected)), actual, "Unexpected JSON fields.");
     }
 }
