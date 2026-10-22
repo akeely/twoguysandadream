@@ -100,7 +100,7 @@ public class LeagueDao implements LeagueRepository {
 
     private Bid updateExpirationTime(Bid bid, long expirationTime) {
 
-        return new Bid(bid.getTeamId(), bid.getTeam(), bid.getPlayer(), bid.getAmount(), expirationTime);
+        return new Bid(bid.teamId(), bid.team(), bid.player(), bid.amount(), expirationTime);
     }
 
     private League getLeagueData(LeagueMetadata metadata) {

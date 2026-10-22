@@ -42,8 +42,8 @@ public class BidDaoTest extends DaoTestSupport {
         bidDao.create(LEAGUE_ID, new Bid(null, null, player(PLAYER_ID), BigDecimal.ZERO, EXPIRATION_TIME));
 
         Bid bid = Iterables.getOnlyElement(bidDao.findAll(LEAGUE_ID));
-        assertEquals("Unexpected player.", PLAYER_ID, bid.getPlayer().getId());
-        assertNull("Bid should not have a team.", bid.getTeamId());
+        assertEquals("Unexpected player.", PLAYER_ID, bid.player().id());
+        assertNull("Bid should not have a team.", bid.teamId());
     }
 
     @Test
@@ -54,8 +54,8 @@ public class BidDaoTest extends DaoTestSupport {
         Map<Long, Collection<Bid>> bids = bidDao.findAll();
 
         Bid bid = Iterables.getOnlyElement(bids.get(LEAGUE_ID));
-        assertEquals("Unexpected player.", PLAYER_ID, bid.getPlayer().getId());
-        assertNull("Bid should not have a team.", bid.getTeamId());
+        assertEquals("Unexpected player.", PLAYER_ID, bid.player().id());
+        assertNull("Bid should not have a team.", bid.teamId());
     }
 
     @Test
@@ -64,10 +64,10 @@ public class BidDaoTest extends DaoTestSupport {
         insertAuction(PLAYER_ID, null, "0", EXPIRATION_TIME);
         Bid existing = Iterables.getOnlyElement(bidDao.findAll(LEAGUE_ID));
 
-        bidDao.save(LEAGUE_ID, new Bid(null, null, existing.getPlayer(), existing.getAmount(), EXPIRATION_TIME + 1));
+        bidDao.save(LEAGUE_ID, new Bid(null, null, existing.player(), existing.amount(), EXPIRATION_TIME + 1));
 
         assertEquals("Expiration time should be updated.", EXPIRATION_TIME + 1,
-            Iterables.getOnlyElement(bidDao.findAll(LEAGUE_ID)).getExpirationTime());
+            Iterables.getOnlyElement(bidDao.findAll(LEAGUE_ID)).expirationTime());
     }
 
     @Test
@@ -165,7 +165,7 @@ public class BidDaoTest extends DaoTestSupport {
 
         List<Bid> bids = bidDao.findAll(LEAGUE_ID);
         Bid stored = Iterables.getOnlyElement(bids);
-        assertEquals("Unexpected leading team.", (Long) teamId, stored.getTeamId());
-        assertEquals("Unexpected amount.", 0, new BigDecimal(amount).compareTo(stored.getAmount()));
+        assertEquals("Unexpected leading team.", (Long) teamId, stored.teamId());
+        assertEquals("Unexpected amount.", 0, new BigDecimal(amount).compareTo(stored.amount()));
     }
 }

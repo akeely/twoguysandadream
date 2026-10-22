@@ -2,56 +2,25 @@ package com.twoguysandadream.core;
 
 import java.math.BigDecimal;
 
-/**
- * Created by andrew_keely on 2/20/15.
- */
-public class TeamStatistics {
+public record TeamStatistics(BigDecimal availableBudget, BigDecimal maxBid, int openRosterSpots, int adds) {
 
-    private final BigDecimal availableBudget;
-    private final BigDecimal maxBid;
-    private final int openRosterSpots;
-    private final int adds;
+    public static TeamStatistics forTeam(Team team, LeagueSettings settings) {
 
-    public TeamStatistics(BigDecimal availableBudget, BigDecimal maxBid, int openRosterSpots,
-            int adds) {
+        int openRosterSpots = settings.getRosterSize() - team.roster().size();
+        BigDecimal availableBudget = settings.getBudget()
+            .add(team.budgetAdjustment())
+            .subtract(team.roster().stream()
+                .map(RosteredPlayer::cost)
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
 
-        this.availableBudget = availableBudget;
-        this.maxBid = maxBid;
-        this.openRosterSpots = openRosterSpots;
-        this.adds = adds;
-    }
-
-    public TeamStatistics(Team team, LeagueSettings settings) {
-
-        this.adds = team.getAdds();
-        this.openRosterSpots = settings.getRosterSize() - team.getRoster().size();
-        this.availableBudget = settings.getBudget()
-            .add(team.getBudgetAdjustment())
-            .subtract(team.getRoster().stream()
-                .map(RosteredPlayer::getCost)
-                .reduce((x,y) -> x.add(y))
-                .orElse(BigDecimal.ZERO));
+        BigDecimal maxBid;
         if (openRosterSpots == 0) {
-            this.maxBid = BigDecimal.ZERO;
+            maxBid = BigDecimal.ZERO;
         } else {
-            this.maxBid = availableBudget
+            maxBid = availableBudget
                     .subtract(settings.getMinimumBid().multiply(new BigDecimal(openRosterSpots - 1)));
         }
-    }
 
-    public BigDecimal getAvailableBudget() {
-        return availableBudget;
-    }
-
-    public BigDecimal getMaxBid() {
-        return maxBid;
-    }
-
-    public int getOpenRosterSpots() {
-        return openRosterSpots;
-    }
-
-    public int getAdds() {
-        return adds;
+        return new TeamStatistics(availableBudget, maxBid, openRosterSpots, team.adds());
     }
 }

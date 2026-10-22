@@ -37,7 +37,7 @@ public class League {
     public Map<Long,TeamStatistics> getTeamStatistics() {
 
         return teams.stream()
-            .collect(Collectors.toMap(Team::getId, this::toStatistics));
+            .collect(Collectors.toMap(Team::id, this::toStatistics));
     }
 
     public List<Team> getTeams() {
@@ -83,7 +83,7 @@ public class League {
     }
 
     private TeamStatistics toStatistics(Team team) {
-        return new TeamStatistics(team, settings);
+        return TeamStatistics.forTeam(team, settings);
     }
 
     public enum DraftType {

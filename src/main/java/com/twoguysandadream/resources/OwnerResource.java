@@ -23,9 +23,9 @@ public class OwnerResource {
 
         AuctionUser user = auctionUserRepository.findOrCreate(principal);
 
-        return auctionUserRepository.findOwner(user.getId())
+        return auctionUserRepository.findOwner(user.id())
                 .map(Owner::new)
-                .orElseThrow(() -> new MissingResourceException("owner [" + user.getId() + "]"));
+                .orElseThrow(() -> new MissingResourceException("owner [" + user.id() + "]"));
     }
 
 

@@ -44,7 +44,7 @@ public class TeamResource {
             .orElseThrow(() -> new MissingResourceException("league [" + leagueId + "]"));
 
         return league.getTeams().stream()
-            .map(t -> new TeamDto(t, league.getTeamStatistics().get(t.getId()), t.isCommissioner()))
+            .map(t -> new TeamDto(t, league.getTeamStatistics().get(t.id()), t.commissioner()))
             .collect(Collectors.toList());
     }
 
@@ -54,8 +54,8 @@ public class TeamResource {
 
         AuctionUser user = userRepository.findOrCreate(principal);
 
-        return teamRepository.findByOwner(leagueId, user.getId())
-                .map(t -> new TeamDto(t, new TeamStatistics(null, null, 0, t.getAdds()), t.isCommissioner()))
+        return teamRepository.findByOwner(leagueId, user.id())
+                .map(t -> new TeamDto(t, new TeamStatistics(null, null, 0, t.adds()), t.commissioner()))
                 .orElseThrow(() -> new MissingResourceException("No team found for current user in league " + leagueId));
     }
 
@@ -68,9 +68,9 @@ public class TeamResource {
         private final boolean isCommissioner;
 
         public TeamDto(Team team, TeamStatistics statistics, boolean isCommissioner) {
-            this.id = team.getId();
-            this.name = team.getName();
-            this.roster = team.getRoster();
+            this.id = team.id();
+            this.name = team.name();
+            this.roster = team.roster();
             this.statistics = statistics;
             this.isCommissioner = isCommissioner;
         }

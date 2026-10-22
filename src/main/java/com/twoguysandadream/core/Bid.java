@@ -4,44 +4,10 @@ import java.math.BigDecimal;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Created by andrew_keely on 2/20/15.
+ * @param teamId The leading team, or null if the player was put up for auction by the commissioner and has no bids.
+ * @param team The name of the leading team, or null if there is no leading team.
  */
-public class Bid {
-
-    private final BigDecimal amount;
-    private final long expirationTime;
-    private final Player player;
-    private final Long teamId;
-    private final String team;
-
-    public Bid(Long teamId, String team, Player player, BigDecimal amount, long expirationTime) {
-
-        this.amount = amount;
-        this.expirationTime = expirationTime;
-        this.player = player;
-        this.teamId = teamId;
-        this.team = team;
-    }
-
-    public BigDecimal getAmount() {
-        return amount;
-    }
-
-    public long getExpirationTime() {
-        return expirationTime;
-    }
-
-    public Player getPlayer() {
-        return player;
-    }
-
-    public Long getTeamId() {
-        return teamId;
-    }
-
-    public String getTeam() {
-        return team;
-    }
+public record Bid(Long teamId, String team, Player player, BigDecimal amount, long expirationTime) {
 
     public long getSecondsRemaining() {
 

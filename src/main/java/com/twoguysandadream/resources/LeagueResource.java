@@ -44,8 +44,8 @@ public class LeagueResource {
 
         AuctionUser user = userRepository.findOrCreate(principal);
 
-        teamRepository.findByOwner(leagueId, user.getId())
-                .filter(Team::isCommissioner)
+        teamRepository.findByOwner(leagueId, user.id())
+                .filter(Team::commissioner)
                 .orElseThrow(() -> new AuthorizationException("Must be commissioner to update draft status."));
 
         leagueRepository.updateDraftStatus(leagueId, League.DraftStatus.fromDescription(draftStatus.getStatus()));

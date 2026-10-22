@@ -51,6 +51,6 @@ public class TeamDaoTest extends DaoTestSupport {
 
     private int getAdds(long teamId) {
 
-        return teamDao.findOne(LEAGUE_ID, teamId).orElseThrow(AssertionError::new).getAdds();
+        return teamDao.findOne(LEAGUE_ID, teamId).orElseThrow(AssertionError::new).adds();
     }
 }

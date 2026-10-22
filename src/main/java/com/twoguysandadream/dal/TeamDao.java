@@ -122,10 +122,10 @@ public class TeamDao implements TeamRepository {
 
         Map<String, Object> params = ImmutableMap.<String, Object>builder()
             .put("leagueId", leagueId)
-            .put("teamId", team.getId())
-            .put("adds", team.getAdds())
-            .put("name", team.getName())
-            .put("budgetAdjustment", team.getBudgetAdjustment())
+            .put("teamId", team.id())
+            .put("adds", team.adds())
+            .put("name", team.name())
+            .put("budgetAdjustment", team.budgetAdjustment())
             .build();
 
         return new MapSqlParameterSource(params);

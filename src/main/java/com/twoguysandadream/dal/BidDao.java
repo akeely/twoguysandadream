@@ -95,7 +95,7 @@ public class BidDao implements BidRepository {
 
         Map<String, Object> params = getExistingBidParams(bid);
         params.put("leagueId", leagueId);
-        params.put("playerId", bid.getPlayer().getId());
+        params.put("playerId", bid.player().id());
 
         return jdbcTemplate.update(removeQuery, params) > 0;
     }
@@ -105,10 +105,10 @@ public class BidDao implements BidRepository {
         // Not an ImmutableMap, because a bid with no leading team has a null teamId.
         Map<String, Object> params = new HashMap<>();
         params.put("leagueId", leagueId);
-        params.put("playerId", bid.getPlayer().getId());
-        params.put("teamId", bid.getTeamId());
-        params.put("amount", bid.getAmount());
-        params.put("expirationTime", bid.getExpirationTime());
+        params.put("playerId", bid.player().id());
+        params.put("teamId", bid.teamId());
+        params.put("amount", bid.amount());
+        params.put("expirationTime", bid.expirationTime());
         return params;
     }
 
@@ -118,8 +118,8 @@ public class BidDao implements BidRepository {
     private Map<String, Object> getExistingBidParams(Bid existing) {
 
         Map<String, Object> params = new HashMap<>();
-        params.put("existingAmount", existing.getAmount());
-        params.put("existingTeamId", Optional.ofNullable(existing.getTeamId()).orElse(NO_TEAM));
+        params.put("existingAmount", existing.amount());
+        params.put("existingTeamId", Optional.ofNullable(existing.teamId()).orElse(NO_TEAM));
         return params;
     }
 

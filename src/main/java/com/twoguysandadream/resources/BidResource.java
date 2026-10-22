@@ -66,8 +66,8 @@ public class BidResource {
 
         AuctionUser user = userRepository.findOrCreate(principal);
 
-        LOGGER.info("Submitting bid of ${} for {} by {} ({}).", amount.amount, playerId, user.getUsername(),
-            user.getId());
+        LOGGER.info("Submitting bid of ${} for {} by {} ({}).", amount.amount, playerId, user.username(),
+            user.id());
 
         long teamId = getTeam(user, leagueId);
         bidService.acceptBid(leagueId, teamId, playerId, amount.amount);
@@ -98,9 +98,9 @@ public class BidResource {
 
     private long getTeam(AuctionUser user, long leagueId) throws MissingResourceException {
 
-        return userRepository.findTeamId(user.getId(), leagueId)
+        return userRepository.findTeamId(user.id(), leagueId)
             .orElseThrow(() -> new MissingResourceException(
-                "team for user [" + user.getId() + "] in league [" + leagueId + "]"));
+                "team for user [" + user.id() + "] in league [" + leagueId + "]"));
     }
 
     private static class NewBid {

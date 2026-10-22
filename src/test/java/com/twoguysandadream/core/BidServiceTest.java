@@ -74,8 +74,8 @@ public class BidServiceTest {
         ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
         verify(bidRepository).replace(eq(LEAGUE_ID), eq(bid), captor.capture());
 
-        assertEquals("Unexpected team making bid.", (Long) TEAM_ID, captor.getValue().getTeamId());
-        assertEquals("Unexpected bid amount.", MIN_BID, captor.getValue().getAmount());
+        assertEquals("Unexpected team making bid.", (Long) TEAM_ID, captor.getValue().teamId());
+        assertEquals("Unexpected bid amount.", MIN_BID, captor.getValue().amount());
     }
 
     /**
@@ -121,9 +121,9 @@ public class BidServiceTest {
         verify(teamRepository).decrementAdds(LEAGUE_ID, TEAM_ID);
         ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
         verify(bidRepository).create(eq(LEAGUE_ID), captor.capture());
-        assertEquals("Unexpected player added.", PLAYER_ID, captor.getValue().getPlayer().getId());
-        assertEquals("Unexpected team adding player.", (Long) TEAM_ID, captor.getValue().getTeamId());
-        assertEquals("Unexpected initial bid.", MIN_BID, captor.getValue().getAmount());
+        assertEquals("Unexpected player added.", PLAYER_ID, captor.getValue().player().id());
+        assertEquals("Unexpected team adding player.", (Long) TEAM_ID, captor.getValue().teamId());
+        assertEquals("Unexpected initial bid.", MIN_BID, captor.getValue().amount());
     }
 
     /**
@@ -184,8 +184,8 @@ public class BidServiceTest {
 
         ArgumentCaptor<RosteredPlayer> captor = ArgumentCaptor.forClass(RosteredPlayer.class);
         verify(rosteredPlayerRepository).save(eq(LEAGUE_ID), eq(TEAM_ID), captor.capture());
-        assertEquals("Unexpected player won.", PLAYER_ID, captor.getValue().getPlayer().getId());
-        assertEquals("Unexpected price.", BigDecimal.TEN, captor.getValue().getCost());
+        assertEquals("Unexpected player won.", PLAYER_ID, captor.getValue().player().id());
+        assertEquals("Unexpected price.", BigDecimal.TEN, captor.getValue().cost());
         verify(teamRepository).incrementAdds(LEAGUE_ID, TEAM_ID);
     }
 
@@ -307,9 +307,9 @@ public class BidServiceTest {
         ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
         verify(bidRepository).replace(eq(LEAGUE_ID), any(Bid.class), captor.capture());
 
-        assertEquals("Unexpected player bid on.", PLAYER_ID, captor.getValue().getPlayer().getId());
-        assertEquals("Unexpected team making bid.", (Long) TEAM_ID, captor.getValue().getTeamId());
-        assertEquals("Unexpected bid amount.", amount, captor.getValue().getAmount());
+        assertEquals("Unexpected player bid on.", PLAYER_ID, captor.getValue().player().id());
+        assertEquals("Unexpected team making bid.", (Long) TEAM_ID, captor.getValue().teamId());
+        assertEquals("Unexpected bid amount.", amount, captor.getValue().amount());
     }
 
     @Test
@@ -326,9 +326,9 @@ public class BidServiceTest {
         ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
         verify(bidRepository).replace(eq(LEAGUE_ID), any(Bid.class), captor.capture());
 
-        assertEquals("Unexpected player bid on.", PLAYER_ID, captor.getValue().getPlayer().getId());
-        assertEquals("Unexpected team making bid.", (Long) TEAM_ID, captor.getValue().getTeamId());
-        assertEquals("Unexpected bid amount.", amount, captor.getValue().getAmount());
+        assertEquals("Unexpected player bid on.", PLAYER_ID, captor.getValue().player().id());
+        assertEquals("Unexpected team making bid.", (Long) TEAM_ID, captor.getValue().teamId());
+        assertEquals("Unexpected bid amount.", amount, captor.getValue().amount());
     }
 
     @Test
@@ -345,9 +345,9 @@ public class BidServiceTest {
         ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
         verify(bidRepository).replace(eq(LEAGUE_ID), any(Bid.class), captor.capture());
 
-        assertEquals("Unexpected player bid on.", PLAYER_ID, captor.getValue().getPlayer().getId());
-        assertEquals("Unexpected team making bid.", (Long) TEAM_ID, captor.getValue().getTeamId());
-        assertEquals("Unexpected bid amount.", amount, captor.getValue().getAmount());
+        assertEquals("Unexpected player bid on.", PLAYER_ID, captor.getValue().player().id());
+        assertEquals("Unexpected team making bid.", (Long) TEAM_ID, captor.getValue().teamId());
+        assertEquals("Unexpected bid amount.", amount, captor.getValue().amount());
     }
 
     @Test(expected = InsufficientBidException.class)
@@ -567,7 +567,7 @@ public class BidServiceTest {
         ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
         verify(bidRepository).replace(eq(LEAGUE_ID), any(Bid.class), captor.capture());
 
-        assertEquals("Unexpected expiration time.", expirationTime, captor.getValue().getExpirationTime());
+        assertEquals("Unexpected expiration time.", expirationTime, captor.getValue().expirationTime());
     }
 
     @Test
@@ -587,7 +587,7 @@ public class BidServiceTest {
         verify(bidRepository).replace(eq(LEAGUE_ID), any(Bid.class), captor.capture());
 
         assertTrue("Expiration time should have been extended.",
-            (captor.getValue().getExpirationTime() - future(60)) < 100);
+            (captor.getValue().expirationTime() - future(60)) < 100);
     }
 
     @Test(expected = AuctionExpiredException.class)
