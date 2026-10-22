@@ -1,18 +1,27 @@
 package com.twoguysandadream.dal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.math.BigDecimal;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import com.google.common.collect.Iterables;
+import com.twoguysandadream.core.League;
 import com.twoguysandadream.core.LeagueSettings;
+import com.twoguysandadream.resources.MissingResourceException;
 
+@DisplayName("Leagues")
 public class LeagueDaoTest extends DaoTestSupport {
 
+    private static final long AUCTION_LENGTH = 60;
     private static final long BID_TIME_EXTENSION = 30;
     private static final long BID_TIME_BUFFER = 10;
 
@@ -22,34 +31,152 @@ public class LeagueDaoTest extends DaoTestSupport {
     @BeforeEach
     public void setUp() {
 
-        insertLeague(60, BID_TIME_EXTENSION, BID_TIME_BUFFER);
-    }
-
-    /**
-     * A bid with more time remaining than the buffer should not have its expiration changed.
-     */
-    @Test
-    public void testFindOne_bidOutsideBuffer() {
-
-        long existingExpiration = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(20);
-
-        assertEquals(existingExpiration, getSettings().getExpirationTime(existingExpiration),
-            "Expiration should not be extended.");
+        insertLeague(AUCTION_LENGTH, BID_TIME_EXTENSION, BID_TIME_BUFFER);
     }
 
     @Test
-    public void testFindOne_bidInsideBuffer() {
+    @DisplayName("are read with their teams, open auctions, budget, and draft status")
+    void readLeague() {
 
-        long existingExpiration = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(5);
+        insertTeam(TEAM_ID, 1);
+        insertPlayer(PLAYER_ID);
+        insertAuction(PLAYER_ID, TEAM_ID, "2", secondsFromNow(30));
 
-        long expiration = getSettings().getExpirationTime(existingExpiration);
+        League league = league();
 
-        long expected = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(BID_TIME_EXTENSION);
-        assertTrue(Math.abs(expected - expiration) < 1000, "Expiration should be extended.");
+        assertEquals("league" + LEAGUE_ID, league.getName());
+        assertEquals(TEAM_ID, Iterables.getOnlyElement(league.getTeams()).id());
+        assertEquals(PLAYER_ID, Iterables.getOnlyElement(league.getAuctionBoard()).player().id());
+        assertEquals(0, new BigDecimal("100").compareTo(league.getSettings().getBudget()));
+        assertEquals(League.DraftStatus.OPEN, league.getDraftStatus());
+        assertEquals(League.DraftType.AUCTION, league.getDraftType());
     }
 
-    private LeagueSettings getSettings() {
+    @Test
+    @DisplayName("have a roster size of the sport's base roster plus the league's extra positions")
+    void rosterSize() {
 
-        return leagueDao.findOne(LEAGUE_ID).orElseThrow(AssertionError::new).getSettings();
+        jdbcTemplate.update("INSERT INTO positions (leagueid, position) VALUES (?, 'UTIL'), (?, 'BN')", LEAGUE_ID,
+            LEAGUE_ID);
+
+        // Baseball rosters have 8 base positions.
+        assertEquals(10, settings().getRosterSize());
+    }
+
+    @Test
+    @DisplayName("that don't exist aren't found")
+    void unknownLeague() {
+
+        assertTrue(leagueDao.findOne(OTHER_LEAGUE_ID).isEmpty());
+    }
+
+    @Nested
+    @DisplayName("time their auctions with the stored bid extension and buffer")
+    class Timing {
+
+        @Test
+        @DisplayName("so a bid with more time left than the buffer doesn't change the expiration")
+        void outsideBuffer() {
+
+            long existingExpiration = secondsFromNow(BID_TIME_BUFFER + 10);
+
+            assertEquals(existingExpiration, settings().getExpirationTime(existingExpiration),
+                "Expiration should not be extended.");
+        }
+
+        @Test
+        @DisplayName("so a bid with less time left than the buffer extends the auction")
+        void insideBuffer() {
+
+            long expiration = settings().getExpirationTime(secondsFromNow(BID_TIME_BUFFER - 5));
+
+            assertAboutSecondsFromNow(BID_TIME_EXTENSION, expiration);
+        }
+    }
+
+    @Nested
+    @DisplayName("can have their draft")
+    class DraftStatus {
+
+        @BeforeEach
+        public void setUp() {
+
+            insertTeam(TEAM_ID, 1);
+            insertPlayer(PLAYER_ID);
+        }
+
+        @Test
+        @DisplayName("paused, which stops open auctions from expiring")
+        void pause() throws Exception {
+
+            insertAuction(PLAYER_ID, TEAM_ID, "2", secondsFromNow(5));
+
+            leagueDao.updateDraftStatus(LEAGUE_ID, League.DraftStatus.PAUSED);
+
+            League league = league();
+            assertEquals(League.DraftStatus.PAUSED, league.getDraftStatus());
+            long expiration = Iterables.getOnlyElement(league.getAuctionBoard()).expirationTime();
+            assertTrue(expiration > System.currentTimeMillis() + TimeUnit.DAYS.toMillis(1),
+                "Open auctions should not expire while the draft is paused.");
+        }
+
+        @Test
+        @DisplayName("resumed, which restarts open auctions with the full auction length")
+        void resume() throws Exception {
+
+            jdbcTemplate.update("UPDATE leagues SET draft_status = 'paused' WHERE id = ?", LEAGUE_ID);
+            insertAuction(PLAYER_ID, TEAM_ID, "2", secondsFromNow(-600));
+
+            leagueDao.updateDraftStatus(LEAGUE_ID, League.DraftStatus.OPEN);
+
+            League league = league();
+            assertEquals(League.DraftStatus.OPEN, league.getDraftStatus());
+            assertAboutSecondsFromNow(AUCTION_LENGTH,
+                Iterables.getOnlyElement(league.getAuctionBoard()).expirationTime());
+        }
+
+        @Test
+        @DisplayName("closed, without changing open auctions")
+        void close() throws Exception {
+
+            long expiration = secondsFromNow(30);
+            insertAuction(PLAYER_ID, TEAM_ID, "2", expiration);
+
+            leagueDao.updateDraftStatus(LEAGUE_ID, League.DraftStatus.CLOSED);
+
+            League league = league();
+            assertEquals(League.DraftStatus.CLOSED, league.getDraftStatus());
+            assertEquals(expiration, Iterables.getOnlyElement(league.getAuctionBoard()).expirationTime());
+        }
+
+        @Test
+        @DisplayName("changed only if the league exists")
+        void unknownLeague() {
+
+            assertThrows(MissingResourceException.class,
+                () -> leagueDao.updateDraftStatus(OTHER_LEAGUE_ID, League.DraftStatus.PAUSED));
+        }
+    }
+
+    private League league() {
+
+        return leagueDao.findOne(LEAGUE_ID).orElseThrow(AssertionError::new);
+    }
+
+    private LeagueSettings settings() {
+
+        return league().getSettings();
+    }
+
+    private static long secondsFromNow(long seconds) {
+
+        return System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(seconds);
+    }
+
+    private static void assertAboutSecondsFromNow(long seconds, long actualMillis) {
+
+        long expected = secondsFromNow(seconds);
+        assertTrue(Math.abs(expected - actualMillis) < 2000,
+            "Expected about " + seconds + "s from now, but was " + (actualMillis - expected) + "ms off.");
     }
 }

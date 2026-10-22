@@ -19,7 +19,7 @@ import com.twoguysandadream.testsupport.MySqlTestContainer;
  * Intentionally not annotated with {@code @Configuration}, so that the application's component scan does not pick it up.
  */
 @PropertySource("classpath:twoguysandadream-queries.xml")
-@Import({BidDao.class, TeamDao.class, LeagueDao.class})
+@Import({BidDao.class, TeamDao.class, LeagueDao.class, PlayerDao.class, RosteredPlayerDao.class, AuctionUserDao.class})
 public class DaoTestConfiguration {
 
     @Bean
