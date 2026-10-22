@@ -499,6 +499,44 @@ public class BidServiceTest {
     }
 
     /**
+     * A roster spot that will be filled by another open bid is already paid for by that bid, so no minimum bid
+     * should be reserved for it.
+     */
+    @Test
+    public void testAcceptBid_sufficientFundsOtherBidsOpenRosterSpots() throws Exception {
+
+        BigDecimal otherAmount = BigDecimal.TEN;
+        // One spot for this player, one for the other bid, and the minimum bid for each remaining spot.
+        BigDecimal reservedBudget = MIN_BID.multiply(new BigDecimal(ROSTER_SIZE - 2));
+        BigDecimal maxBid = BUDGET.subtract(otherAmount).subtract(reservedBudget);
+
+        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, future(60));
+        Bid otherBid = createBid(PLAYER_ID + 1, TEAM_ID, otherAmount, future(60));
+
+        createLeague(Collections.emptyList(), ImmutableList.of(bid, otherBid));
+
+        bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, maxBid);
+    }
+
+    /**
+     * @see #testAcceptBid_sufficientFundsOtherBidsOpenRosterSpots()
+     */
+    @Test(expected = InsufficientFundsException.class)
+    public void testAcceptBid_insufficientFundsOtherBidsOpenRosterSpots() throws Exception {
+
+        BigDecimal otherAmount = BigDecimal.TEN;
+        BigDecimal reservedBudget = MIN_BID.multiply(new BigDecimal(ROSTER_SIZE - 2));
+        BigDecimal maxBid = BUDGET.subtract(otherAmount).subtract(reservedBudget);
+
+        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, future(60));
+        Bid otherBid = createBid(PLAYER_ID + 1, TEAM_ID, otherAmount, future(60));
+
+        createLeague(Collections.emptyList(), ImmutableList.of(bid, otherBid));
+
+        bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, maxBid.add(MIN_BID));
+    }
+
+    /**
      * Test that increasing an existing bid does not cause insufficient funds.
      */
     @Test

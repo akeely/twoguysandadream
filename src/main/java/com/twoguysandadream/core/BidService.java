@@ -248,14 +248,22 @@ public class BidService {
 
         Map<Long, TeamStatistics> map = league.getTeamStatistics();
         TeamStatistics statistics = map.get(team.getId());
-        BigDecimal adjustment = allOpenBids.stream()
+        List<Bid> otherLeadingBids = allOpenBids.stream()
             .filter((b) -> isLeadingTeam(team, b))
             .filter(b -> existingBid == null || b.getPlayer().getId() != existingBid.getPlayer().getId())
+            .collect(Collectors.toList());
+        BigDecimal otherBidsTotal = otherLeadingBids.stream()
             .map(Bid::getAmount)
             .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        if (amount.compareTo(statistics.getMaxBid().subtract(adjustment)) > 0) {
-            throw new InsufficientFundsException(amount, statistics.getMaxBid().subtract(adjustment));
+        // The max bid reserves the minimum bid for every other open roster spot. The spots that the other leading bids
+        // will fill are paid for by those bids, so their reserve is returned.
+        BigDecimal reservedForOtherBids = league.getSettings().getMinimumBid()
+            .multiply(BigDecimal.valueOf(otherLeadingBids.size()));
+        BigDecimal maxBid = statistics.getMaxBid().subtract(otherBidsTotal).add(reservedForOtherBids);
+
+        if (amount.compareTo(maxBid) > 0) {
+            throw new InsufficientFundsException(amount, maxBid);
         }
     }
 
