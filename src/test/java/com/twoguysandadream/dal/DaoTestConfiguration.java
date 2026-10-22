@@ -2,6 +2,7 @@ package com.twoguysandadream.dal;
 
 import javax.sql.DataSource;
 
+import org.flywaydb.core.Flyway;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.PropertySource;
@@ -9,8 +10,11 @@ import org.springframework.context.support.PropertySourcesPlaceholderConfigurer;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
+import com.twoguysandadream.testsupport.MySqlTestContainer;
+
 /**
- * Wires the DAOs against an in-memory H2 database running in MySQL compatibility mode, using the production queries.
+ * Wires the DAOs against a MySQL database migrated with the application's Flyway migrations, using the production
+ * queries.
  *
  * Intentionally not annotated with {@code @Configuration}, so that the application's component scan does not pick it up.
  */
@@ -25,7 +29,11 @@ public class DaoTestConfiguration {
 
     @Bean
     public DataSource dataSource() {
-        return new DriverManagerDataSource("jdbc:h2:mem:dao;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
+
+        DataSource dataSource = new DriverManagerDataSource(MySqlTestContainer.jdbcUrl("dao"),
+            MySqlTestContainer.username(), MySqlTestContainer.password());
+        Flyway.configure().dataSource(dataSource).load().migrate();
+        return dataSource;
     }
 
     @Bean

@@ -1,14 +1,13 @@
 package com.twoguysandadream.dal;
 
 import java.util.Collections;
+import java.util.List;
 
 import javax.sql.DataSource;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 import com.twoguysandadream.core.Player;
@@ -27,11 +26,17 @@ public abstract class DaoTestSupport {
 
     protected JdbcTemplate jdbcTemplate;
 
-    @BeforeEach
-    public void resetSchema() {
+    /**
+     * The tables used by the DAOs, emptied before each test.
+     */
+    private static final List<String> TABLES = List.of("leagues", "positions", "teams", "players", "auction_players",
+        "players_won");
 
-        new ResourceDatabasePopulator(new ClassPathResource("db/dao-schema.sql")).execute(dataSource);
+    @BeforeEach
+    public void resetData() {
+
         jdbcTemplate = new JdbcTemplate(dataSource);
+        TABLES.forEach(table -> jdbcTemplate.execute("TRUNCATE TABLE " + table));
     }
 
     protected void insertLeague(long auctionLength, long bidTimeExtension, long bidTimeBuffer) {
@@ -49,7 +54,8 @@ public abstract class DaoTestSupport {
 
     protected void insertPlayer(long playerId) {
 
-        jdbcTemplate.update("INSERT INTO players (playerid, name, position, team) VALUES (?, 'player', 'C', 'BOS')",
+        jdbcTemplate.update("INSERT INTO players (playerid, name, position, team, active, yahooid) "
+                + "VALUES (?, 'player', 'C', 'BOS', 1, 0)",
             playerId);
     }
 

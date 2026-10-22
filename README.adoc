@@ -5,7 +5,7 @@ A fantasy sports auction website.
 Database Setup
 ==============
 
- - Install MySQL 5.7.
+ - Install MySQL 8.
  - Create the schema `auction`.
  - Apply the database script `src/test/resources/database_dump.sql` to `auction`. This is the V1.0 schema.
  - Database credentials are not checked in. The `dev` profile uses `root`/`root` for a local database; otherwise set
@@ -19,4 +19,9 @@ Tests
 =====
 
  - Run the tests with `mvn test`.
+ - The database and application tests run against MySQL 8.4 using Testcontainers, so Docker (or Podman) must be
+   running.
+ - For Podman, point Testcontainers at the Podman machine's socket, e.g. for a rootful machine:
+   `DOCKER_HOST=unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')
+   TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/run/podman/podman.sock mvn test`.
 
