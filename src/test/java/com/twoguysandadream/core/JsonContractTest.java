@@ -101,7 +101,38 @@ public class JsonContractTest {
         assertEquals(1, json.get("player").get("id").asLong());
         assertEquals(3, json.get("teamId").asLong());
         assertEquals("Team", json.get("team").asString());
-        assertTrue(json.get("secondsRemaining").asLong() > 50);
+        long secondsRemaining = json.get("secondsRemaining").asLong();
+        assertTrue(secondsRemaining >= 58 && secondsRemaining <= 60, "Unexpected seconds remaining " + secondsRemaining);
+    }
+
+    @Test
+    public void testLeague() {
+
+        Bid bid = new Bid(3L, "Team", player, BigDecimal.TEN, System.currentTimeMillis() + 60_000);
+        League league = new League(4, "League", new LeagueSettings(10, new BigDecimal("100"), 60, 30, 10),
+            Collections.singletonList(bid), Collections.singletonList(team), League.DraftStatus.PAUSED,
+            League.DraftType.AUCTION);
+
+        JsonNode json = MAPPER.valueToTree(league);
+
+        assertFields(json, "id", "name", "settings", "auctionBoard", "teams", "teamStatistics", "paused",
+            "draftStatus", "draftStatusDescription", "draftType", "draftTypeDescription");
+        assertEquals(4, json.get("id").asLong());
+        assertEquals("League", json.get("name").asString());
+        assertEquals(1, json.get("auctionBoard").get(0).get("player").get("id").asLong());
+        assertEquals(3, json.get("teams").get(0).get("id").asLong());
+        assertTrue(json.get("teamStatistics").has("3"), "Statistics should be keyed by team id.");
+        assertTrue(json.get("paused").asBoolean());
+        assertEquals("PAUSED", json.get("draftStatus").asString());
+        assertEquals("paused", json.get("draftStatusDescription").asString());
+        assertEquals("AUCTION", json.get("draftType").asString());
+        assertEquals("auction", json.get("draftTypeDescription").asString());
+
+        JsonNode settings = json.get("settings");
+        assertFields(settings, "rosterSize", "budget", "minimumBid", "expirationTime");
+        assertEquals(10, settings.get("rosterSize").asInt());
+        assertDecimal(new BigDecimal("100"), settings.get("budget"));
+        assertDecimal(new BigDecimal("0.5"), settings.get("minimumBid"));
     }
 
     @Test

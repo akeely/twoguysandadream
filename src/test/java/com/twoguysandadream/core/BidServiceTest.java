@@ -10,8 +10,11 @@ import com.twoguysandadream.core.exception.InsufficientFundsException;
 import com.twoguysandadream.core.exception.NoAddsRemainingException;
 import com.twoguysandadream.core.exception.NotFoundException;
 import com.twoguysandadream.core.exception.RosterFullException;
+import com.twoguysandadream.resources.AuthorizationException;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -29,23 +32,33 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
+/**
+ * The rules of the auction: bidding, nominating players, and closing auctions.
+ */
 @ExtendWith(MockitoExtension.class)
+@DisplayName("The auction")
 public class BidServiceTest {
 
     private static final long LEAGUE_ID = 123;
     private static final long OTHER_LEAGUE_ID = 456;
     private static final long TEAM_ID = 111;
+    private static final long OTHER_TEAM_ID = 1;
     private static final long PLAYER_ID = 321;
 
     private static final int ROSTER_SIZE = 10;
     private static final BigDecimal BUDGET = new BigDecimal("100");
     private static final BigDecimal MIN_BID = new BigDecimal("0.5");
+
+    private static final int AUCTION_LENGTH_SECONDS = 120;
+    private static final int BID_EXTENSION_SECONDS = 60;
+    // Deliberately different from the extension, so that the two can't be confused.
+    private static final int BID_BUFFER_SECONDS = 30;
 
     @Mock LeagueRepository leagueRepository;
     @Mock BidRepository bidRepository;
@@ -62,584 +75,735 @@ public class BidServiceTest {
             rosteredPlayerRepository, TransactionOperations.withoutTransaction());
     }
 
-    /**
-     * A player nominated by the commissioner has no leading team. Any team should be able to bid on them.
-     */
-    @Test
-    public void testAcceptBid_noLeadingTeam() throws Exception {
+    @Nested
+    @DisplayName("Placing a bid")
+    class PlacingABid {
 
-        Bid bid = new Bid(null, null, createPlayer(PLAYER_ID), BigDecimal.ZERO, future(60));
+        @Test
+        @DisplayName("makes the bidding team the leader at the new amount")
+        void makesTheBiddingTeamTheLeader() throws Exception {
 
-        createLeague(Collections.emptyList(), Collections.singletonList(bid));
+            createLeague(Collections.emptyList(), Collections.singletonList(otherTeamsBid(BigDecimal.ONE)));
 
-        bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, MIN_BID);
+            bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN);
 
-        ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
-        verify(bidRepository).replace(eq(LEAGUE_ID), eq(bid), captor.capture());
-
-        assertEquals((Long) TEAM_ID, captor.getValue().teamId(), "Unexpected team making bid.");
-        assertEquals(MIN_BID, captor.getValue().amount(), "Unexpected bid amount.");
-    }
-
-    /**
-     * Another team's open bid with no leading team must not break the roster and funds checks.
-     */
-    @Test
-    public void testAcceptBid_otherBidWithNoLeadingTeam() throws Exception {
-
-        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, future(60));
-        Bid nomination = new Bid(null, null, createPlayer(PLAYER_ID + 1), BigDecimal.ZERO, future(60));
-
-        createLeague(Collections.emptyList(), ImmutableList.of(bid, nomination));
-
-        bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN);
-
-        verify(bidRepository).replace(eq(LEAGUE_ID), eq(bid), any(Bid.class));
-    }
-
-    /**
-     * If another bid is accepted between reading the auction and saving this bid, this bid must be rejected rather
-     * than overwriting the other one.
-     */
-    @Test
-    public void testAcceptBid_concurrentBid() throws Exception {
-
-        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, future(60));
-
-        createLeague(Collections.emptyList(), Collections.singletonList(bid));
-        when(bidRepository.replace(eq(LEAGUE_ID), eq(bid), any(Bid.class))).thenReturn(false);
-
-        assertThrows(BidConflictException.class,
-            () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN));
-    }
-
-    @Test
-    public void testAddPlayer() throws Exception {
-
-        createLeague(Collections.emptyList(), Collections.emptyList());
-        when(playerRepository.findOne(PLAYER_ID)).thenReturn(Optional.of(createPlayer(PLAYER_ID)));
-        when(teamRepository.decrementAdds(LEAGUE_ID, TEAM_ID)).thenReturn(true);
-
-        bidService.addPlayer(LEAGUE_ID, TEAM_ID, PLAYER_ID);
-
-        verify(teamRepository).decrementAdds(LEAGUE_ID, TEAM_ID);
-        ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
-        verify(bidRepository).create(eq(LEAGUE_ID), captor.capture());
-        assertEquals(PLAYER_ID, captor.getValue().player().id(), "Unexpected player added.");
-        assertEquals((Long) TEAM_ID, captor.getValue().teamId(), "Unexpected team adding player.");
-        assertEquals(MIN_BID, captor.getValue().amount(), "Unexpected initial bid.");
-    }
-
-    /**
-     * The team's adds can be used up by a concurrent request after the league was read. The add must be claimed
-     * atomically before the player is put up for auction.
-     */
-    @Test
-    public void testAddPlayer_addsUsedConcurrently() throws Exception {
-
-        createLeague(Collections.emptyList(), Collections.emptyList());
-        when(playerRepository.findOne(PLAYER_ID)).thenReturn(Optional.of(createPlayer(PLAYER_ID)));
-        when(teamRepository.decrementAdds(LEAGUE_ID, TEAM_ID)).thenReturn(false);
-
-        try {
-            bidService.addPlayer(LEAGUE_ID, TEAM_ID, PLAYER_ID);
-            fail("Expected the add to be rejected.");
-        } catch (NoAddsRemainingException e) {
-            // expected
+            Bid saved = savedBid();
+            assertEquals(PLAYER_ID, saved.player().id(), "Unexpected player bid on.");
+            assertEquals((Long) TEAM_ID, saved.teamId(), "Unexpected team making bid.");
+            assertEquals(BigDecimal.TEN, saved.amount(), "Unexpected bid amount.");
         }
 
-        verify(bidRepository, never()).create(anyLong(), any(Bid.class));
+        @Test
+        @DisplayName("is rejected for a league that doesn't exist")
+        void rejectedForUnknownLeague() {
+
+            when(leagueRepository.findOne(LEAGUE_ID)).thenReturn(Optional.empty());
+
+            assertThrows(NotFoundException.class,
+                () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN));
+        }
+
+        @Test
+        @DisplayName("is rejected for a team that isn't in the league")
+        void rejectedForUnknownTeam() {
+
+            createLeague(Collections.emptyList(), Collections.emptyList());
+
+            assertThrows(NotFoundException.class,
+                () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID + 1, PLAYER_ID, BigDecimal.TEN));
+        }
+
+        @Test
+        @DisplayName("is rejected for a player who isn't up for auction")
+        void rejectedForPlayerNotUpForAuction() {
+
+            createLeague(Collections.emptyList(), Collections.emptyList());
+
+            assertThrows(AuctionExpiredException.class,
+                () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN));
+        }
+
+        /**
+         * If another bid is accepted between reading the auction and saving this bid, this bid must be rejected
+         * rather than overwriting the other one.
+         */
+        @Test
+        @DisplayName("is rejected if another bid was accepted while it was being processed")
+        void rejectedIfOutbidConcurrently() {
+
+            Bid bid = otherTeamsBid(BigDecimal.ONE);
+            createLeague(Collections.emptyList(), Collections.singletonList(bid));
+            when(bidRepository.replace(eq(LEAGUE_ID), eq(bid), any(Bid.class))).thenReturn(false);
+
+            assertThrows(BidConflictException.class,
+                () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN));
+        }
+
+        @Nested
+        @DisplayName("must beat the current bid by the minimum increment")
+        class MinimumIncrement {
+
+            @Test
+            @DisplayName("of $0.50 when the current bid is under $10")
+            void fiftyCentsUnderTenDollars() throws Exception {
+
+                createLeague(Collections.emptyList(), Collections.singletonList(otherTeamsBid(BigDecimal.ONE)));
+
+                bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, new BigDecimal("1.5"));
+
+                assertEquals(new BigDecimal("1.5"), savedBid().amount(), "Unexpected bid amount.");
+            }
+
+            @Test
+            @DisplayName("so less than $0.50 more than a bid under $10 is rejected")
+            void lessThanFiftyCentsUnderTenDollarsRejected() {
+
+                createLeague(Collections.emptyList(), Collections.singletonList(otherTeamsBid(BigDecimal.ONE)));
+
+                assertThrows(InsufficientBidException.class,
+                    () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, new BigDecimal("1.1")));
+            }
+
+            @Test
+            @DisplayName("so matching the current bid is rejected")
+            void matchingRejected() {
+
+                createLeague(Collections.emptyList(), Collections.singletonList(otherTeamsBid(BigDecimal.ONE)));
+
+                assertThrows(InsufficientBidException.class,
+                    () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.ONE));
+            }
+
+            @Test
+            @DisplayName("of $1 when the current bid is $10 or more")
+            void oneDollarFromTenDollars() throws Exception {
+
+                createLeague(Collections.emptyList(), Collections.singletonList(otherTeamsBid(BigDecimal.TEN)));
+
+                bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, new BigDecimal("11"));
+
+                assertEquals(new BigDecimal("11"), savedBid().amount(), "Unexpected bid amount.");
+            }
+
+            @Test
+            @DisplayName("so less than $1 more than a bid of $10 or more is rejected")
+            void lessThanOneDollarFromTenDollarsRejected() {
+
+                createLeague(Collections.emptyList(), Collections.singletonList(otherTeamsBid(BigDecimal.TEN)));
+
+                assertThrows(InsufficientBidException.class,
+                    () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, new BigDecimal("10.5")));
+            }
+        }
+
+        @Nested
+        @DisplayName("needs space on the bidding team's roster")
+        class RosterSpace {
+
+            @Test
+            @DisplayName("so it is rejected when the roster is full")
+            void rejectedWhenRosterFull() {
+
+                createLeague(fullRoster(ROSTER_SIZE), Collections.singletonList(otherTeamsBid(BigDecimal.ONE)));
+
+                assertThrows(RosterFullException.class,
+                    () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN));
+            }
+
+            @Test
+            @DisplayName("so it is rejected when the team's other leading bids would fill the roster")
+            void rejectedWhenLeadingBidsFillRoster() {
+
+                Bid teamsBid = createBid(PLAYER_ID + 1, TEAM_ID, BigDecimal.TEN, future(60));
+                createLeague(fullRoster(ROSTER_SIZE - 1), ImmutableList.of(otherTeamsBid(BigDecimal.ONE), teamsBid));
+
+                assertThrows(RosterFullException.class,
+                    () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN));
+            }
+
+            @Test
+            @DisplayName("ignoring other teams' leading bids")
+            void otherTeamsLeadingBidsIgnored() throws Exception {
+
+                Bid otherTeamsLead = createBid(PLAYER_ID + 1, OTHER_TEAM_ID, BigDecimal.ONE, future(60));
+                createLeague(fullRoster(ROSTER_SIZE - 1),
+                    ImmutableList.of(otherTeamsBid(BigDecimal.ONE), otherTeamsLead));
+
+                bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN);
+
+                assertEquals(BigDecimal.TEN, savedBid().amount(), "Unexpected bid amount.");
+            }
+
+            @Test
+            @DisplayName("but a team can always raise its own leading bid")
+            void ownLeadingBidCanBeRaised() throws Exception {
+
+                Bid otherBid = createBid(PLAYER_ID + 1, OTHER_TEAM_ID, BigDecimal.ONE, future(60));
+                Bid teamsBid = createBid(PLAYER_ID, TEAM_ID, BigDecimal.ONE, future(60));
+                createLeague(fullRoster(ROSTER_SIZE - 1), ImmutableList.of(otherBid, teamsBid));
+
+                bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN);
+
+                assertEquals(BigDecimal.TEN, savedBid().amount(), "Unexpected bid amount.");
+            }
+        }
+
+        @Nested
+        @DisplayName("must be affordable")
+        class Budget {
+
+            @Test
+            @DisplayName("so a bid over the team's budget is rejected")
+            void overBudgetRejected() {
+
+                createLeague(Collections.emptyList(), ImmutableList.of(otherTeamsBid(BigDecimal.ONE)));
+
+                assertThrows(InsufficientFundsException.class,
+                    () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BUDGET.add(BigDecimal.ONE)));
+            }
+
+            @Test
+            @DisplayName("leaving the minimum bid for each other open roster spot")
+            void reservesMinimumBidForOpenSpots() throws Exception {
+
+                BigDecimal maxBid = BUDGET.subtract(MIN_BID.multiply(new BigDecimal(ROSTER_SIZE - 1)));
+                createLeague(Collections.emptyList(), ImmutableList.of(otherTeamsBid(BigDecimal.ONE)));
+
+                bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, maxBid);
+
+                assertEquals(maxBid, savedBid().amount(), "A bid of exactly the max bid should be accepted.");
+            }
+
+            @Test
+            @DisplayName("so a bid that doesn't leave the minimum bid for each other open roster spot is rejected")
+            void notReservingMinimumBidRejected() {
+
+                BigDecimal maxBid = BUDGET.subtract(MIN_BID.multiply(new BigDecimal(ROSTER_SIZE - 1)));
+                createLeague(Collections.emptyList(), ImmutableList.of(otherTeamsBid(BigDecimal.ONE)));
+
+                assertThrows(InsufficientFundsException.class,
+                    () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, maxBid.add(MIN_BID)));
+            }
+
+            @Test
+            @DisplayName("after the team's other leading bids")
+            void otherLeadingBidsCountAgainstBudget() {
+
+                BigDecimal halfBudget = BUDGET.divide(BigDecimal.valueOf(2));
+                Bid teamsBid = createBid(PLAYER_ID + 1, TEAM_ID, halfBudget, future(60));
+                createLeague(Collections.emptyList(), ImmutableList.of(otherTeamsBid(BigDecimal.ONE), teamsBid));
+
+                assertThrows(InsufficientFundsException.class,
+                    () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, halfBudget.add(BigDecimal.ONE)));
+            }
+
+            /**
+             * A roster spot that will be filled by another leading bid is already paid for by that bid, so no minimum
+             * bid should be reserved for it.
+             */
+            @Test
+            @DisplayName("without reserving the minimum bid for spots the team's other leading bids will fill")
+            void noReserveForSpotsFilledByLeadingBids() throws Exception {
+
+                Bid teamsBid = createBid(PLAYER_ID + 1, TEAM_ID, BigDecimal.TEN, future(60));
+                createLeague(Collections.emptyList(), ImmutableList.of(otherTeamsBid(BigDecimal.ONE), teamsBid));
+
+                bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, maxBidWithOtherLeadingBid(BigDecimal.TEN));
+
+                assertEquals(maxBidWithOtherLeadingBid(BigDecimal.TEN), savedBid().amount(),
+                    "A bid of exactly the max bid should be accepted.");
+            }
+
+            @Test
+            @DisplayName("so more than that is rejected")
+            void moreThanMaxWithLeadingBidsRejected() {
+
+                Bid teamsBid = createBid(PLAYER_ID + 1, TEAM_ID, BigDecimal.TEN, future(60));
+                createLeague(Collections.emptyList(), ImmutableList.of(otherTeamsBid(BigDecimal.ONE), teamsBid));
+
+                assertThrows(InsufficientFundsException.class, () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID,
+                    PLAYER_ID, maxBidWithOtherLeadingBid(BigDecimal.TEN).add(MIN_BID)));
+            }
+
+            /**
+             * One spot for the player being bid on, one for the other leading bid, and the minimum bid for each
+             * remaining spot.
+             */
+            private BigDecimal maxBidWithOtherLeadingBid(BigDecimal otherAmount) {
+
+                return BUDGET.subtract(otherAmount).subtract(MIN_BID.multiply(new BigDecimal(ROSTER_SIZE - 2)));
+            }
+
+            @Test
+            @DisplayName("ignoring other teams' leading bids")
+            void otherTeamsLeadingBidsIgnored() throws Exception {
+
+                BigDecimal maxBid = BUDGET.subtract(MIN_BID.multiply(new BigDecimal(ROSTER_SIZE - 1)));
+                Bid otherTeamsLead = createBid(PLAYER_ID + 1, OTHER_TEAM_ID, BigDecimal.TEN, future(60));
+                createLeague(Collections.emptyList(), ImmutableList.of(otherTeamsBid(BigDecimal.ONE), otherTeamsLead));
+
+                bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, maxBid);
+
+                assertEquals(maxBid, savedBid().amount(), "A bid of exactly the max bid should be accepted.");
+            }
+
+            @Test
+            @DisplayName("without counting the team's own leading bid on the same player twice")
+            void ownLeadingBidNotCountedTwice() throws Exception {
+
+                BigDecimal halfBudget = BUDGET.divide(BigDecimal.valueOf(2));
+                createLeague(Collections.emptyList(),
+                    ImmutableList.of(createBid(PLAYER_ID, TEAM_ID, halfBudget, future(60))));
+
+                bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, halfBudget.add(BigDecimal.ONE));
+
+                assertEquals(halfBudget.add(BigDecimal.ONE), savedBid().amount(), "Unexpected bid amount.");
+            }
+        }
+
+        @Nested
+        @DisplayName("before the auction expires")
+        class Timing {
+
+            @Test
+            @DisplayName("leaves the expiration alone when there is more time left than the bid buffer")
+            void outsideBufferUnchanged() throws Exception {
+
+                long expirationTime = future(BID_BUFFER_SECONDS + 10);
+                createLeague(Collections.emptyList(),
+                    Collections.singletonList(createBid(PLAYER_ID, OTHER_TEAM_ID, BigDecimal.ONE, expirationTime)));
+
+                bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, new BigDecimal("1.5"));
+
+                assertEquals(expirationTime, savedBid().expirationTime(), "Unexpected expiration time.");
+            }
+
+            @Test
+            @DisplayName("extends the auction by the bid extension when there is less time left than the bid buffer")
+            void insideBufferExtended() throws Exception {
+
+                createLeague(Collections.emptyList(), Collections.singletonList(
+                    createBid(PLAYER_ID, OTHER_TEAM_ID, BigDecimal.ONE, future(BID_BUFFER_SECONDS - 10))));
+
+                bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, new BigDecimal("1.5"));
+
+                assertAboutNow(BID_EXTENSION_SECONDS, savedBid().expirationTime());
+            }
+
+            @Test
+            @DisplayName("so a bid on an expired auction is rejected")
+            void expiredRejected() {
+
+                createLeague(Collections.emptyList(),
+                    ImmutableList.of(createBid(PLAYER_ID, OTHER_TEAM_ID, BigDecimal.ONE, past(1))));
+
+                assertThrows(AuctionExpiredException.class,
+                    () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN));
+            }
+
+            @Test
+            @DisplayName("unless the draft is paused")
+            void expiredAcceptedWhilePaused() throws Exception {
+
+                createLeague(Collections.emptyList(),
+                    ImmutableList.of(createBid(PLAYER_ID, OTHER_TEAM_ID, BigDecimal.ONE, past(1))),
+                    League.DraftStatus.PAUSED);
+
+                bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN);
+
+                assertEquals(BigDecimal.TEN, savedBid().amount(), "Unexpected bid amount.");
+            }
+        }
+
+        @Nested
+        @DisplayName("on a player the commissioner put up for auction")
+        class NoLeadingTeam {
+
+            @Test
+            @DisplayName("can be the first bid, from any team")
+            void anyTeamCanMakeFirstBid() throws Exception {
+
+                Bid bid = new Bid(null, null, createPlayer(PLAYER_ID), BigDecimal.ZERO, future(60));
+                createLeague(Collections.emptyList(), Collections.singletonList(bid));
+
+                bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, MIN_BID);
+
+                ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
+                verify(bidRepository).replace(eq(LEAGUE_ID), eq(bid), captor.capture());
+                assertEquals((Long) TEAM_ID, captor.getValue().teamId(), "Unexpected team making bid.");
+                assertEquals(MIN_BID, captor.getValue().amount(), "Unexpected bid amount.");
+            }
+
+            @Test
+            @DisplayName("doesn't count against any team's roster or budget")
+            void notCountedForAnyTeam() throws Exception {
+
+                Bid bid = otherTeamsBid(BigDecimal.ONE);
+                Bid nomination = new Bid(null, null, createPlayer(PLAYER_ID + 1), BigDecimal.ZERO, future(60));
+                createLeague(Collections.emptyList(), ImmutableList.of(bid, nomination));
+
+                bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN);
+
+                verify(bidRepository).replace(eq(LEAGUE_ID), eq(bid), any(Bid.class));
+            }
+        }
     }
 
-    @Test
-    public void testAddPlayer_unknownPlayer() throws Exception {
+    @Nested
+    @DisplayName("Nominating a player")
+    class NominatingAPlayer {
 
-        createLeague(Collections.emptyList(), Collections.emptyList());
-        when(playerRepository.findOne(PLAYER_ID)).thenReturn(Optional.empty());
+        @Test
+        @DisplayName("puts the player up for auction at $0.50, led by the nominating team, for the auction length")
+        void putsPlayerUpForAuction() throws Exception {
 
-        assertThrows(NotFoundException.class, () -> bidService.addPlayer(LEAGUE_ID, TEAM_ID, PLAYER_ID));
+            createLeague(Collections.emptyList(), Collections.emptyList());
+            givenPlayerExists();
+            when(teamRepository.decrementAdds(LEAGUE_ID, TEAM_ID)).thenReturn(true);
+
+            bidService.addPlayer(LEAGUE_ID, TEAM_ID, PLAYER_ID);
+
+            ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
+            verify(bidRepository).create(eq(LEAGUE_ID), captor.capture());
+            assertEquals(PLAYER_ID, captor.getValue().player().id(), "Unexpected player added.");
+            assertEquals((Long) TEAM_ID, captor.getValue().teamId(), "Unexpected team adding player.");
+            assertEquals(MIN_BID, captor.getValue().amount(), "Unexpected initial bid.");
+            assertAboutNow(AUCTION_LENGTH_SECONDS, captor.getValue().expirationTime());
+        }
+
+        @Test
+        @DisplayName("is allowed while other players are up for auction")
+        void allowedWhileOtherAuctionsOpen() throws Exception {
+
+            createLeague(Collections.emptyList(),
+                Collections.singletonList(createBid(PLAYER_ID + 1, OTHER_TEAM_ID, BigDecimal.ONE, future(60))));
+            givenPlayerExists();
+            when(teamRepository.decrementAdds(LEAGUE_ID, TEAM_ID)).thenReturn(true);
+
+            bidService.addPlayer(LEAGUE_ID, TEAM_ID, PLAYER_ID);
+
+            verify(bidRepository).create(eq(LEAGUE_ID), any(Bid.class));
+        }
+
+        @Test
+        @DisplayName("is rejected for a team that isn't in the league")
+        void rejectedForUnknownTeam() {
+
+            createLeague(Collections.emptyList(), Collections.emptyList());
+            // So that the team is the only thing missing.
+            lenient().when(playerRepository.findOne(PLAYER_ID)).thenReturn(Optional.of(createPlayer(PLAYER_ID)));
+            lenient().when(teamRepository.decrementAdds(anyLong(), anyLong())).thenReturn(true);
+
+            assertThrows(NotFoundException.class, () -> bidService.addPlayer(LEAGUE_ID, TEAM_ID + 1, PLAYER_ID));
+
+            verify(bidRepository, never()).create(anyLong(), any(Bid.class));
+        }
+
+        @Test
+        @DisplayName("uses one of the team's adds")
+        void usesAnAdd() throws Exception {
+
+            createLeague(Collections.emptyList(), Collections.emptyList());
+            givenPlayerExists();
+            when(teamRepository.decrementAdds(LEAGUE_ID, TEAM_ID)).thenReturn(true);
+
+            bidService.addPlayer(LEAGUE_ID, TEAM_ID, PLAYER_ID);
+
+            verify(teamRepository).decrementAdds(LEAGUE_ID, TEAM_ID);
+        }
+
+        /**
+         * The team's adds can be used up by a concurrent request after the league was read, so the add is claimed
+         * atomically before the player is put up for auction.
+         */
+        @Test
+        @DisplayName("is rejected when the team has no adds left")
+        void rejectedWithoutAdds() {
+
+            createLeague(Collections.emptyList(), Collections.emptyList());
+            givenPlayerExists();
+            when(teamRepository.decrementAdds(LEAGUE_ID, TEAM_ID)).thenReturn(false);
+
+            assertThrows(NoAddsRemainingException.class, () -> bidService.addPlayer(LEAGUE_ID, TEAM_ID, PLAYER_ID));
+
+            verify(bidRepository, never()).create(anyLong(), any(Bid.class));
+        }
+
+        @Test
+        @DisplayName("is rejected, without using an add, when the player is already up for auction")
+        void rejectedWhenAlreadyUpForAuction() {
+
+            createLeague(Collections.emptyList(), Collections.singletonList(otherTeamsBid(BigDecimal.ONE)));
+
+            assertThrows(AuctionExpiredException.class, () -> bidService.addPlayer(LEAGUE_ID, TEAM_ID, PLAYER_ID));
+
+            verify(teamRepository, never()).decrementAdds(anyLong(), anyLong());
+            verify(bidRepository, never()).create(anyLong(), any(Bid.class));
+        }
+
+        @Test
+        @DisplayName("is rejected, without using an add, when the player is already on a roster")
+        void rejectedWhenAlreadyRostered() {
+
+            createLeague(Collections.singletonList(new RosteredPlayer(createPlayer(PLAYER_ID), BigDecimal.ONE)),
+                Collections.emptyList());
+
+            assertThrows(AuctionExpiredException.class, () -> bidService.addPlayer(LEAGUE_ID, TEAM_ID, PLAYER_ID));
+
+            verify(teamRepository, never()).decrementAdds(anyLong(), anyLong());
+            verify(bidRepository, never()).create(anyLong(), any(Bid.class));
+        }
+
+        @Test
+        @DisplayName("is rejected, without using an add, when the team has no roster space")
+        void rejectedWhenRosterFull() {
+
+            createLeague(fullRoster(ROSTER_SIZE), Collections.emptyList());
+
+            assertThrows(RosterFullException.class, () -> bidService.addPlayer(LEAGUE_ID, TEAM_ID, PLAYER_ID));
+
+            verify(teamRepository, never()).decrementAdds(anyLong(), anyLong());
+            verify(bidRepository, never()).create(anyLong(), any(Bid.class));
+        }
+
+        @Test
+        @DisplayName("is rejected, without using an add, for a player who doesn't exist")
+        void rejectedForUnknownPlayer() {
+
+            createLeague(Collections.emptyList(), Collections.emptyList());
+            when(playerRepository.findOne(PLAYER_ID)).thenReturn(Optional.empty());
+
+            assertThrows(NotFoundException.class, () -> bidService.addPlayer(LEAGUE_ID, TEAM_ID, PLAYER_ID));
+
+            verify(teamRepository, never()).decrementAdds(anyLong(), anyLong());
+        }
     }
 
-    @Test
-    public void testAcceptBid_unknownLeague() throws Exception {
+    @Nested
+    @DisplayName("Nominating a player as the commissioner")
+    class NominatingAsCommissioner {
 
-        when(leagueRepository.findOne(LEAGUE_ID)).thenReturn(Optional.empty());
+        @Test
+        @DisplayName("puts the player up for auction with no bids, without using an add")
+        void putsPlayerUpWithNoBids() throws Exception {
 
-        assertThrows(NotFoundException.class,
-            () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN));
+            createLeague(Collections.emptyList(), Collections.emptyList());
+            givenTeamIsCommissioner(true);
+            givenPlayerExists();
+
+            bidService.addPlayerAsCommisioner(LEAGUE_ID, TEAM_ID, PLAYER_ID);
+
+            ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
+            verify(bidRepository).create(eq(LEAGUE_ID), captor.capture());
+            assertEquals(PLAYER_ID, captor.getValue().player().id(), "Unexpected player added.");
+            assertNull(captor.getValue().teamId(), "There should be no leading team.");
+            assertEquals(BigDecimal.ZERO, captor.getValue().amount(), "There should be no bid yet.");
+            assertAboutNow(AUCTION_LENGTH_SECONDS, captor.getValue().expirationTime());
+            verify(teamRepository, never()).decrementAdds(anyLong(), anyLong());
+        }
+
+        @Test
+        @DisplayName("is forbidden for other teams")
+        void forbiddenForOtherTeams() {
+
+            givenTeamIsCommissioner(false);
+
+            assertThrows(AuthorizationException.class,
+                () -> bidService.addPlayerAsCommisioner(LEAGUE_ID, TEAM_ID, PLAYER_ID));
+
+            verify(bidRepository, never()).create(anyLong(), any(Bid.class));
+        }
+
+        @Test
+        @DisplayName("is rejected when the player is already up for auction")
+        void rejectedWhenAlreadyUpForAuction() {
+
+            createLeague(Collections.emptyList(), Collections.singletonList(otherTeamsBid(BigDecimal.ONE)));
+            givenTeamIsCommissioner(true);
+
+            assertThrows(AuctionExpiredException.class,
+                () -> bidService.addPlayerAsCommisioner(LEAGUE_ID, TEAM_ID, PLAYER_ID));
+
+            verify(bidRepository, never()).create(anyLong(), any(Bid.class));
+        }
     }
 
-    @Test
-    public void testAcceptBid_unknownTeam() throws Exception {
-
-        createLeague(Collections.emptyList(), Collections.emptyList());
-
-        assertThrows(NotFoundException.class,
-            () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID + 1, PLAYER_ID, BigDecimal.TEN));
-    }
-
-    @Test
-    public void testClearExpired() {
-
-        Bid bid = createBid(PLAYER_ID, TEAM_ID, BigDecimal.TEN, past(1));
-        createLeague(Collections.emptyList(), Collections.singletonList(bid));
-        when(bidRepository.findAll()).thenReturn(ImmutableMap.of(LEAGUE_ID, Collections.singletonList(bid)));
-        when(bidRepository.remove(LEAGUE_ID, bid)).thenReturn(true);
-
-        bidService.clearExpired();
-
-        ArgumentCaptor<RosteredPlayer> captor = ArgumentCaptor.forClass(RosteredPlayer.class);
-        verify(rosteredPlayerRepository).save(eq(LEAGUE_ID), eq(TEAM_ID), captor.capture());
-        assertEquals(PLAYER_ID, captor.getValue().player().id(), "Unexpected player won.");
-        assertEquals(BigDecimal.TEN, captor.getValue().cost(), "Unexpected price.");
-        verify(teamRepository).incrementAdds(LEAGUE_ID, TEAM_ID);
-    }
-
-    @Test
-    public void testClearExpired_notExpired() {
-
-        Bid bid = createBid(PLAYER_ID, TEAM_ID, BigDecimal.TEN, future(60));
-        when(bidRepository.findAll()).thenReturn(ImmutableMap.of(LEAGUE_ID, Collections.singletonList(bid)));
-
-        bidService.clearExpired();
-
-        verify(bidRepository, never()).remove(anyLong(), any(Bid.class));
-        verifyNoInteractions(rosteredPlayerRepository);
-    }
-
-    /**
-     * The expiration job runs every 100ms, so it should only load the leagues that have an expired auction.
-     */
-    @Test
-    public void testClearExpired_onlyLoadsLeaguesWithExpiredAuctions() {
+    @Nested
+    @DisplayName("Closing expired auctions")
+    class ClosingExpiredAuctions {
+
+        @Test
+        @DisplayName("awards the player to the leading team at the winning bid, and gives the team back an add")
+        void awardsPlayerToLeadingTeam() {
+
+            Bid bid = createBid(PLAYER_ID, TEAM_ID, BigDecimal.TEN, past(1));
+            createLeague(Collections.emptyList(), Collections.singletonList(bid));
+            givenOpenBids(ImmutableMap.of(LEAGUE_ID, Collections.singletonList(bid)));
+            when(bidRepository.remove(LEAGUE_ID, bid)).thenReturn(true);
+
+            bidService.clearExpired();
+
+            ArgumentCaptor<RosteredPlayer> captor = ArgumentCaptor.forClass(RosteredPlayer.class);
+            verify(rosteredPlayerRepository).save(eq(LEAGUE_ID), eq(TEAM_ID), captor.capture());
+            assertEquals(PLAYER_ID, captor.getValue().player().id(), "Unexpected player won.");
+            assertEquals(BigDecimal.TEN, captor.getValue().cost(), "Unexpected price.");
+            verify(teamRepository).incrementAdds(LEAGUE_ID, TEAM_ID);
+        }
+
+        @Test
+        @DisplayName("closes every expired auction in the league")
+        void closesEveryExpiredAuction() {
+
+            Bid first = createBid(PLAYER_ID, TEAM_ID, BigDecimal.TEN, past(1));
+            Bid second = createBid(PLAYER_ID + 1, TEAM_ID, BigDecimal.ONE, past(2));
+            createLeague(Collections.emptyList(), ImmutableList.of(first, second));
+            givenOpenBids(ImmutableMap.of(LEAGUE_ID, ImmutableList.of(first, second)));
+            when(bidRepository.remove(LEAGUE_ID, first)).thenReturn(true);
+            when(bidRepository.remove(LEAGUE_ID, second)).thenReturn(true);
 
-        Bid open = createBid(PLAYER_ID, TEAM_ID, BigDecimal.ONE, future(60));
-        Bid expired = createBid(PLAYER_ID, TEAM_ID, BigDecimal.TEN, past(1));
-        createLeague(OTHER_LEAGUE_ID, Collections.emptyList(), Collections.singletonList(expired),
-            League.DraftStatus.OPEN);
-        when(bidRepository.findAll()).thenReturn(ImmutableMap.of(
-            LEAGUE_ID, Collections.singletonList(open),
-            OTHER_LEAGUE_ID, Collections.singletonList(expired)));
-        when(bidRepository.remove(OTHER_LEAGUE_ID, expired)).thenReturn(true);
+            bidService.clearExpired();
+
+            verify(rosteredPlayerRepository, times(2)).save(eq(LEAGUE_ID), eq(TEAM_ID), any(RosteredPlayer.class));
+            verify(teamRepository, times(2)).incrementAdds(LEAGUE_ID, TEAM_ID);
+        }
 
-        bidService.clearExpired();
+        @Test
+        @DisplayName("leaves auctions that haven't expired")
+        void leavesOpenAuctions() {
 
-        verify(leagueRepository, never()).findOne(LEAGUE_ID);
-        verify(rosteredPlayerRepository).save(eq(OTHER_LEAGUE_ID), eq(TEAM_ID), any(RosteredPlayer.class));
-    }
+            Bid bid = createBid(PLAYER_ID, TEAM_ID, BigDecimal.TEN, future(60));
+            givenOpenBids(ImmutableMap.of(LEAGUE_ID, Collections.singletonList(bid)));
 
-    /**
-     * An auction that expires with no leading team is removed without awarding the player to anyone.
-     */
-    @Test
-    public void testClearExpired_noLeadingTeam() {
+            bidService.clearExpired();
 
-        Bid bid = new Bid(null, null, createPlayer(PLAYER_ID), BigDecimal.ZERO, past(1));
-        createLeague(Collections.emptyList(), Collections.singletonList(bid));
-        when(bidRepository.findAll()).thenReturn(ImmutableMap.of(LEAGUE_ID, Collections.singletonList(bid)));
-        when(bidRepository.remove(LEAGUE_ID, bid)).thenReturn(true);
+            verify(bidRepository, never()).remove(anyLong(), any(Bid.class));
+            verifyNoInteractions(rosteredPlayerRepository);
+        }
 
-        bidService.clearExpired();
+        @Test
+        @DisplayName("removes an auction that expired with no bids, without awarding the player")
+        void removesAuctionWithNoBids() {
+
+            Bid bid = new Bid(null, null, createPlayer(PLAYER_ID), BigDecimal.ZERO, past(1));
+            createLeague(Collections.emptyList(), Collections.singletonList(bid));
+            givenOpenBids(ImmutableMap.of(LEAGUE_ID, Collections.singletonList(bid)));
+            when(bidRepository.remove(LEAGUE_ID, bid)).thenReturn(true);
+
+            bidService.clearExpired();
+
+            verify(bidRepository).remove(LEAGUE_ID, bid);
+            verifyNoInteractions(rosteredPlayerRepository);
+            verify(teamRepository, never()).incrementAdds(anyLong(), anyLong());
+        }
 
-        verify(bidRepository).remove(LEAGUE_ID, bid);
-        verifyNoInteractions(rosteredPlayerRepository);
-        verify(teamRepository, never()).incrementAdds(anyLong(), anyLong());
-    }
+        /**
+         * If the bid changed after it was read (e.g. a last second bid was accepted), the auction must not be awarded
+         * using the stale bid.
+         */
+        @Test
+        @DisplayName("doesn't award the player if a bid was accepted while the auction was being closed")
+        void doesNotAwardStaleBid() {
 
-    /**
-     * If the bid changed after it was read (e.g. a last second bid was accepted), the auction must not be awarded
-     * using the stale bid.
-     */
-    @Test
-    public void testClearExpired_bidChanged() {
+            Bid bid = createBid(PLAYER_ID, TEAM_ID, BigDecimal.TEN, past(1));
+            League league = createLeague(Collections.emptyList(), Collections.singletonList(bid));
+            lenient().when(teamRepository.findOne(LEAGUE_ID, TEAM_ID))
+                .thenReturn(Optional.of(league.getTeams().get(0)));
+            givenOpenBids(ImmutableMap.of(LEAGUE_ID, Collections.singletonList(bid)));
+            when(bidRepository.remove(LEAGUE_ID, bid)).thenReturn(false);
 
-        Bid bid = createBid(PLAYER_ID, TEAM_ID, BigDecimal.TEN, past(1));
-        League league = createLeague(Collections.emptyList(), Collections.singletonList(bid));
-        lenient().when(teamRepository.findOne(LEAGUE_ID, TEAM_ID)).thenReturn(Optional.of(league.getTeams().get(0)));
-        when(bidRepository.findAll()).thenReturn(ImmutableMap.of(LEAGUE_ID, Collections.singletonList(bid)));
-        when(bidRepository.remove(LEAGUE_ID, bid)).thenReturn(false);
+            bidService.clearExpired();
 
-        bidService.clearExpired();
+            verifyNoInteractions(rosteredPlayerRepository);
+            verify(teamRepository, never()).incrementAdds(anyLong(), anyLong());
+        }
 
-        verifyNoInteractions(rosteredPlayerRepository);
-        verify(teamRepository, never()).incrementAdds(anyLong(), anyLong());
-    }
+        @Test
+        @DisplayName("keeps closing other auctions when one fails")
+        void continuesAfterFailure() {
 
-    /**
-     * A failure closing one auction must not prevent other auctions from being closed.
-     */
-    @Test
-    public void testClearExpired_failureDoesNotBlockOtherLeagues() {
+            Bid failing = createBid(PLAYER_ID, TEAM_ID, BigDecimal.ONE, past(1));
+            Bid other = createBid(PLAYER_ID, TEAM_ID, BigDecimal.TEN, past(1));
+            createLeague(LEAGUE_ID, Collections.emptyList(), Collections.singletonList(failing),
+                League.DraftStatus.OPEN, League.DraftType.AUCTION);
+            createLeague(OTHER_LEAGUE_ID, Collections.emptyList(), Collections.singletonList(other),
+                League.DraftStatus.OPEN, League.DraftType.AUCTION);
+            givenOpenBids(ImmutableMap.of(
+                LEAGUE_ID, Collections.singletonList(failing),
+                OTHER_LEAGUE_ID, Collections.singletonList(other)));
+            when(bidRepository.remove(LEAGUE_ID, failing)).thenThrow(new RuntimeException("database failure"));
+            when(bidRepository.remove(OTHER_LEAGUE_ID, other)).thenReturn(true);
 
-        Bid failing = createBid(PLAYER_ID, TEAM_ID, BigDecimal.ONE, past(1));
-        Bid other = createBid(PLAYER_ID, TEAM_ID, BigDecimal.TEN, past(1));
-        createLeague(LEAGUE_ID, Collections.emptyList(), Collections.singletonList(failing), League.DraftStatus.OPEN);
-        createLeague(OTHER_LEAGUE_ID, Collections.emptyList(), Collections.singletonList(other),
-            League.DraftStatus.OPEN);
-        when(bidRepository.findAll()).thenReturn(ImmutableMap.of(
-            LEAGUE_ID, Collections.singletonList(failing),
-            OTHER_LEAGUE_ID, Collections.singletonList(other)));
-        when(bidRepository.remove(LEAGUE_ID, failing)).thenThrow(new RuntimeException("database failure"));
-        when(bidRepository.remove(OTHER_LEAGUE_ID, other)).thenReturn(true);
+            bidService.clearExpired();
 
-        bidService.clearExpired();
+            verify(rosteredPlayerRepository).save(eq(OTHER_LEAGUE_ID), eq(TEAM_ID), any(RosteredPlayer.class));
+        }
 
-        verify(rosteredPlayerRepository).save(eq(OTHER_LEAGUE_ID), eq(TEAM_ID), any(RosteredPlayer.class));
-    }
+        @Test
+        @DisplayName("doesn't close auctions while the draft is paused")
+        void notWhilePaused() {
 
-    @Test
-    public void testClearExpired_paused() {
+            givenExpiredAuctionInLeague(League.DraftStatus.PAUSED, League.DraftType.AUCTION);
 
-        Bid bid = createBid(PLAYER_ID, TEAM_ID, BigDecimal.TEN, past(1));
-        createLeague(Collections.emptyList(), Collections.singletonList(bid), League.DraftStatus.PAUSED);
-        when(bidRepository.findAll()).thenReturn(ImmutableMap.of(LEAGUE_ID, Collections.singletonList(bid)));
+            bidService.clearExpired();
 
-        bidService.clearExpired();
+            verify(bidRepository, never()).remove(anyLong(), any(Bid.class));
+        }
 
-        verify(bidRepository, never()).remove(anyLong(), any(Bid.class));
-    }
+        @Test
+        @DisplayName("doesn't close auctions once the draft is closed")
+        void notOnceClosed() {
 
-    @Test
-    public void testAcceptBid() throws Exception {
+            givenExpiredAuctionInLeague(League.DraftStatus.CLOSED, League.DraftType.AUCTION);
 
-        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, future(60));
+            bidService.clearExpired();
 
-        createLeague(Collections.emptyList(), Collections.singletonList(bid));
+            verify(bidRepository, never()).remove(anyLong(), any(Bid.class));
+        }
 
-        BigDecimal amount = BigDecimal.TEN;
+        @Test
+        @DisplayName("doesn't close auctions in an RFA draft")
+        void notInRfaDraft() {
 
-        bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, amount);
+            givenExpiredAuctionInLeague(League.DraftStatus.OPEN, League.DraftType.RFA);
 
-        ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
-        verify(bidRepository).replace(eq(LEAGUE_ID), any(Bid.class), captor.capture());
+            bidService.clearExpired();
 
-        assertEquals(PLAYER_ID, captor.getValue().player().id(), "Unexpected player bid on.");
-        assertEquals((Long) TEAM_ID, captor.getValue().teamId(), "Unexpected team making bid.");
-        assertEquals(amount, captor.getValue().amount(), "Unexpected bid amount.");
-    }
+            verify(bidRepository, never()).remove(anyLong(), any(Bid.class));
+        }
 
-    @Test
-    public void testAcceptBid_under10Min() throws Exception {
+        /**
+         * The expiration job runs every 100ms, so it should only load the leagues that have an expired auction.
+         */
+        @Test
+        @DisplayName("only loads leagues that have an expired auction")
+        void onlyLoadsLeaguesWithExpiredAuctions() {
 
-        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, future(60));
+            Bid open = createBid(PLAYER_ID, TEAM_ID, BigDecimal.ONE, future(60));
+            Bid expired = createBid(PLAYER_ID, TEAM_ID, BigDecimal.TEN, past(1));
+            createLeague(OTHER_LEAGUE_ID, Collections.emptyList(), Collections.singletonList(expired),
+                League.DraftStatus.OPEN, League.DraftType.AUCTION);
+            givenOpenBids(ImmutableMap.of(
+                LEAGUE_ID, Collections.singletonList(open),
+                OTHER_LEAGUE_ID, Collections.singletonList(expired)));
+            when(bidRepository.remove(OTHER_LEAGUE_ID, expired)).thenReturn(true);
 
-        createLeague(Collections.emptyList(), Collections.singletonList(bid));
+            bidService.clearExpired();
 
-        BigDecimal amount = new BigDecimal("1.5");
+            verify(leagueRepository, never()).findOne(LEAGUE_ID);
+            verify(rosteredPlayerRepository).save(eq(OTHER_LEAGUE_ID), eq(TEAM_ID), any(RosteredPlayer.class));
+        }
 
-        bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, amount);
+        private void givenExpiredAuctionInLeague(League.DraftStatus status, League.DraftType type) {
 
-        ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
-        verify(bidRepository).replace(eq(LEAGUE_ID), any(Bid.class), captor.capture());
+            Bid bid = createBid(PLAYER_ID, TEAM_ID, BigDecimal.TEN, past(1));
+            createLeague(LEAGUE_ID, Collections.emptyList(), Collections.singletonList(bid), status, type);
+            givenOpenBids(ImmutableMap.of(LEAGUE_ID, Collections.singletonList(bid)));
+        }
 
-        assertEquals(PLAYER_ID, captor.getValue().player().id(), "Unexpected player bid on.");
-        assertEquals((Long) TEAM_ID, captor.getValue().teamId(), "Unexpected team making bid.");
-        assertEquals(amount, captor.getValue().amount(), "Unexpected bid amount.");
-    }
+        private void givenOpenBids(ImmutableMap<Long, Collection<Bid>> bids) {
 
-    @Test
-    public void testAcceptBid_over10Min() throws Exception {
-
-        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.TEN, future(60));
-
-        createLeague(Collections.emptyList(), Collections.singletonList(bid));
-
-        BigDecimal amount = new BigDecimal("11");
-
-        bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, amount);
-
-        ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
-        verify(bidRepository).replace(eq(LEAGUE_ID), any(Bid.class), captor.capture());
-
-        assertEquals(PLAYER_ID, captor.getValue().player().id(), "Unexpected player bid on.");
-        assertEquals((Long) TEAM_ID, captor.getValue().teamId(), "Unexpected team making bid.");
-        assertEquals(amount, captor.getValue().amount(), "Unexpected bid amount.");
-    }
-
-    @Test
-    public void testAcceptBid_insufficient() throws Exception {
-
-        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, future(60));
-
-        createLeague(Collections.emptyList(), Collections.singletonList(bid));
-
-        BigDecimal amount = BigDecimal.ONE;
-
-        assertThrows(InsufficientBidException.class, () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, amount));
-    }
-
-    @Test
-    public void testAcceptBid_under10Insufficient() throws Exception {
-
-        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, future(60));
-
-        createLeague(Collections.emptyList(), Collections.singletonList(bid));
-
-        BigDecimal amount = new BigDecimal("1.1");
-
-        assertThrows(InsufficientBidException.class, () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, amount));
-    }
-
-    @Test
-    public void testAcceptBid_over10Insufficient() throws Exception {
-
-        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.TEN, future(60));
-
-        createLeague(Collections.emptyList(), Collections.singletonList(bid));
-
-        BigDecimal amount = new BigDecimal("10.5");
-
-        assertThrows(InsufficientBidException.class, () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, amount));
-    }
-
-    @Test
-    public void testAcceptBid_rosterFull() throws Exception {
-
-        List<RosteredPlayer> roster = IntStream.range(0, ROSTER_SIZE)
-            .mapToObj(this::createPlayer)
-            .map((p) -> new RosteredPlayer(p, BigDecimal.ONE))
-            .collect(Collectors.toList());
-
-        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, future(60));
-
-        createLeague(roster, Collections.singletonList(bid));
-
-        assertThrows(RosterFullException.class,
-            () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN));
-    }
-
-    /**
-     * Verify that if the current leading bids for a team would fill the roster, then the team cannot bid on another
-     * player.
-     */
-    @Test
-    public void testAcceptBid_rosterFullWithOpenBids() throws Exception {
-
-        List<RosteredPlayer> roster = IntStream.range(0, ROSTER_SIZE - 1)
-            .mapToObj(this::createPlayer)
-            .map((p) -> new RosteredPlayer(p, BigDecimal.ONE))
-            .collect(Collectors.toList());
-
-        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, future(60));
-        Bid teamsBid = createBid(PLAYER_ID + 1, TEAM_ID, BigDecimal.TEN, future(60));
-
-        createLeague(roster, ImmutableList.of(bid, teamsBid));
-
-        assertThrows(RosterFullException.class,
-            () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN));
-    }
-
-    /**
-     * Verify that if a current bid would fill a team's roster, that team can still increase the bid on a player that
-     * player.
-     */
-    @Test
-    public void testAcceptBid_rosterFullWithOpenBidsUpdateBid() throws Exception {
-
-        List<RosteredPlayer> roster = IntStream.range(0, ROSTER_SIZE - 1)
-            .mapToObj(this::createPlayer)
-            .map((p) -> new RosteredPlayer(p, BigDecimal.ONE))
-            .collect(Collectors.toList());
-
-        Bid bid = createBid(PLAYER_ID + 1, 1, BigDecimal.ONE, future(60));
-        Bid teamsBid = createBid(PLAYER_ID, TEAM_ID, BigDecimal.ONE, future(60));
-
-        createLeague(roster, ImmutableList.of(bid, teamsBid));
-
-        bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN);
-    }
-
-    @Test
-    public void testAcceptBid_insufficientFunds() throws Exception {
-
-        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, future(60));
-
-        createLeague(Collections.emptyList(), ImmutableList.of(bid));
-
-        assertThrows(InsufficientFundsException.class,
-            () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BUDGET.add(BigDecimal.ONE)));
-    }
-
-    /**
-     * Ensure that a team must reserve enough funds for all open roster spots.
-     */
-    @Test
-    public void testAcceptBid_insufficientFundsOpenRosterSpots() throws Exception {
-
-        BigDecimal reservedBudget = MIN_BID.multiply(new BigDecimal(ROSTER_SIZE - 1));
-
-        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, future(60));
-
-        createLeague(Collections.emptyList(), ImmutableList.of(bid));
-
-        assertThrows(InsufficientFundsException.class,
-            () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BUDGET.subtract(reservedBudget).add(MIN_BID)));
-    }
-
-    /**
-     * Verify the reserved funds for open roster spots is not too large.
-     * @see #testAcceptBid_insufficientFundsOpenRosterSpots()
-     */
-    @Test
-    public void testAcceptBid_sufficientFundsOpenRosterSpots() throws Exception {
-
-        BigDecimal reservedBudget = MIN_BID.multiply(new BigDecimal(ROSTER_SIZE - 1));
-
-        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, future(60));
-
-        createLeague(Collections.emptyList(), ImmutableList.of(bid));
-
-        bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BUDGET.subtract(reservedBudget));
-    }
-
-    /**
-     * Test that a bid cannot be made if the budget is used on other open bids.
-     */
-    @Test
-    public void testAcceptBid_insufficientFundsOtherBids() throws Exception {
-
-        BigDecimal halfBudget = BUDGET.divide(BigDecimal.valueOf(2));
-
-        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, future(60));
-        Bid otherBid = createBid(PLAYER_ID + 1, TEAM_ID, halfBudget, future(60));
-
-        createLeague(Collections.emptyList(), ImmutableList.of(bid, otherBid));
-
-        assertThrows(InsufficientFundsException.class,
-            () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, halfBudget.add(BigDecimal.ONE)));
-    }
-
-    /**
-     * A roster spot that will be filled by another open bid is already paid for by that bid, so no minimum bid
-     * should be reserved for it.
-     */
-    @Test
-    public void testAcceptBid_sufficientFundsOtherBidsOpenRosterSpots() throws Exception {
-
-        BigDecimal otherAmount = BigDecimal.TEN;
-        // One spot for this player, one for the other bid, and the minimum bid for each remaining spot.
-        BigDecimal reservedBudget = MIN_BID.multiply(new BigDecimal(ROSTER_SIZE - 2));
-        BigDecimal maxBid = BUDGET.subtract(otherAmount).subtract(reservedBudget);
-
-        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, future(60));
-        Bid otherBid = createBid(PLAYER_ID + 1, TEAM_ID, otherAmount, future(60));
-
-        createLeague(Collections.emptyList(), ImmutableList.of(bid, otherBid));
-
-        bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, maxBid);
-    }
-
-    /**
-     * @see #testAcceptBid_sufficientFundsOtherBidsOpenRosterSpots()
-     */
-    @Test
-    public void testAcceptBid_insufficientFundsOtherBidsOpenRosterSpots() throws Exception {
-
-        BigDecimal otherAmount = BigDecimal.TEN;
-        BigDecimal reservedBudget = MIN_BID.multiply(new BigDecimal(ROSTER_SIZE - 2));
-        BigDecimal maxBid = BUDGET.subtract(otherAmount).subtract(reservedBudget);
-
-        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, future(60));
-        Bid otherBid = createBid(PLAYER_ID + 1, TEAM_ID, otherAmount, future(60));
-
-        createLeague(Collections.emptyList(), ImmutableList.of(bid, otherBid));
-
-        assertThrows(InsufficientFundsException.class,
-            () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, maxBid.add(MIN_BID)));
-    }
-
-    /**
-     * Test that increasing an existing bid does not cause insufficient funds.
-     */
-    @Test
-    public void testAcceptBid_updateBid() throws Exception {
-
-        BigDecimal halfBudget = BUDGET.divide(BigDecimal.valueOf(2));
-
-        Bid bid = createBid(PLAYER_ID, TEAM_ID, halfBudget, future(60));
-
-        createLeague(Collections.emptyList(), ImmutableList.of(bid));
-
-        bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, halfBudget.add(BigDecimal.ONE));
-    }
-
-    @Test
-    public void testAcceptBid_noExtension() throws Exception {
-
-        long expirationTime = future(70);
-
-        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, expirationTime);
-
-        createLeague(Collections.emptyList(), Collections.singletonList(bid));
-
-        BigDecimal amount = new BigDecimal("1.5");
-
-        bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, amount);
-
-        ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
-        verify(bidRepository).replace(eq(LEAGUE_ID), any(Bid.class), captor.capture());
-
-        assertEquals(expirationTime, captor.getValue().expirationTime(), "Unexpected expiration time.");
-    }
-
-    @Test
-    public void testAcceptBid_extendTime() throws Exception {
-
-        long expirationTime = future(50);
-
-        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, expirationTime);
-
-        createLeague(Collections.emptyList(), Collections.singletonList(bid));
-
-        BigDecimal amount = new BigDecimal("1.5");
-
-        bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, amount);
-
-        ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
-        verify(bidRepository).replace(eq(LEAGUE_ID), any(Bid.class), captor.capture());
-
-        assertTrue((captor.getValue().expirationTime() - future(60)) < 100,
-            "Expiration time should have been extended.");
-    }
-
-    @Test
-    public void testAcceptBid_expired() throws Exception {
-
-        long expirationTime = past(1);
-
-        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, expirationTime);
-
-        createLeague(Collections.emptyList(), ImmutableList.of(bid));
-
-        assertThrows(AuctionExpiredException.class,
-            () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN));
-    }
-
-    @Test
-    public void testAcceptBid_notAvailable() throws Exception {
-
-        createLeague(Collections.emptyList(), Collections.emptyList());
-
-        assertThrows(AuctionExpiredException.class,
-            () -> bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN));
-    }
-
-    /**
-     * Test that a bid can be made on an expired player if the draft is paused.
-     *
-     * @see #testAcceptBid_expired()
-     */
-    @Test
-    public void testAcceptBid_paused() throws Exception {
-
-        long expirationTime = past(1);
-
-        Bid bid = createBid(PLAYER_ID, 1, BigDecimal.ONE, expirationTime);
-
-        createLeague(Collections.emptyList(), ImmutableList.of(bid), League.DraftStatus.PAUSED);
-
-        bidService.acceptBid(LEAGUE_ID, TEAM_ID, PLAYER_ID, BigDecimal.TEN);
-
+            when(bidRepository.findAll()).thenReturn(bids);
+        }
     }
 
     private League createLeague(Collection<RosteredPlayer> roster, List<Bid> openBids) {
@@ -649,24 +813,55 @@ public class BidServiceTest {
 
     private League createLeague(Collection<RosteredPlayer> roster, List<Bid> openBids, League.DraftStatus status) {
 
-        return createLeague(LEAGUE_ID, roster, openBids, status);
+        return createLeague(LEAGUE_ID, roster, openBids, status, League.DraftType.AUCTION);
     }
 
     private League createLeague(long leagueId, Collection<RosteredPlayer> roster, List<Bid> openBids,
-        League.DraftStatus status) {
+        League.DraftStatus status, League.DraftType type) {
 
-        LeagueSettings settings = createSettings();
-        List<Team> teams = createTeams(roster);
-        League league = new League(leagueId, "leagueName", settings, openBids, teams, status,
-            League.DraftType.AUCTION);
+        LeagueSettings settings = new LeagueSettings(ROSTER_SIZE, BUDGET, AUCTION_LENGTH_SECONDS,
+            BID_EXTENSION_SECONDS, BID_BUFFER_SECONDS);
+        Team team = new Team(TEAM_ID, "teamName", roster, BigDecimal.ZERO, 3, false);
+        League league = new League(leagueId, "leagueName", settings, openBids, Collections.singletonList(team), status,
+            type);
         when(leagueRepository.findOne(leagueId)).thenReturn(Optional.of(league));
         // Not every test reaches the point of saving the bid.
         lenient().when(bidRepository.replace(eq(leagueId), any(Bid.class), any(Bid.class))).thenReturn(true);
         return league;
     }
 
-    private LeagueSettings createSettings() {
-        return new LeagueSettings(ROSTER_SIZE, BUDGET, 120, 60, 60);
+    private void givenPlayerExists() {
+
+        when(playerRepository.findOne(PLAYER_ID)).thenReturn(Optional.of(createPlayer(PLAYER_ID)));
+    }
+
+    private void givenTeamIsCommissioner(boolean isCommissioner) {
+
+        when(teamRepository.findOne(LEAGUE_ID, TEAM_ID)).thenReturn(Optional.of(
+            new Team(TEAM_ID, "teamName", Collections.emptyList(), BigDecimal.ZERO, 3, isCommissioner)));
+    }
+
+    /**
+     * The bid that was saved by accepting a bid.
+     */
+    private Bid savedBid() {
+
+        ArgumentCaptor<Bid> captor = ArgumentCaptor.forClass(Bid.class);
+        verify(bidRepository, atLeastOnce()).replace(eq(LEAGUE_ID), any(Bid.class), captor.capture());
+        return captor.getAllValues().get(0);
+    }
+
+    private Bid otherTeamsBid(BigDecimal amount) {
+
+        return createBid(PLAYER_ID, OTHER_TEAM_ID, amount, future(60));
+    }
+
+    private List<RosteredPlayer> fullRoster(int size) {
+
+        return IntStream.range(0, size)
+            .mapToObj(this::createPlayer)
+            .map((p) -> new RosteredPlayer(p, BigDecimal.ONE))
+            .collect(Collectors.toList());
     }
 
     private Bid createBid(long playerId, long teamId, BigDecimal amount, long time) {
@@ -674,22 +869,24 @@ public class BidServiceTest {
         return new Bid(teamId, "teamName", createPlayer(playerId), amount, time);
     }
 
-    private List<Team> createTeams(Collection<RosteredPlayer> roster) {
-        Team team = new Team(TEAM_ID, "teamName", roster, BigDecimal.ZERO, 3, false);
-        return Collections.singletonList(team);
-    }
-
     private Player createPlayer(long id) {
 
         return new Player(id, "playerName", Collections.emptyList(), "realTeam", 1);
     }
 
-    private long future(int seconds) {
+    private static void assertAboutNow(int secondsFromNow, long actualMillis) {
+
+        long expected = future(secondsFromNow);
+        assertTrue(Math.abs(expected - actualMillis) < 1000,
+            "Expected about " + secondsFromNow + "s from now, but was " + (actualMillis - expected) + "ms off.");
+    }
+
+    private static long future(int seconds) {
 
         return System.currentTimeMillis() + TimeUnit.MILLISECONDS.convert(seconds, TimeUnit.SECONDS);
     }
 
-    private long past(int seconds) {
+    private static long past(int seconds) {
 
         return System.currentTimeMillis() - TimeUnit.MILLISECONDS.convert(seconds, TimeUnit.SECONDS);
     }
