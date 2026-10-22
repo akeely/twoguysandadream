@@ -23,7 +23,7 @@ public class OwnerResource {
 
         AuctionUser user = auctionUserRepository.findOrCreate(principal);
 
-        return auctionUserRepository.findOwner(user.getId().get())
+        return auctionUserRepository.findOwner(user.getId())
                 .map(Owner::new)
                 .orElseThrow(() -> new IllegalStateException("Must be logged in."));
     }

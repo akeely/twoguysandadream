@@ -54,8 +54,7 @@ public class TeamResource {
 
         AuctionUser user = userRepository.findOrCreate(principal);
 
-        return user.getId()
-                .flatMap(id -> teamRepository.findByOwner(leagueId, id))
+        return teamRepository.findByOwner(leagueId, user.getId())
                 .map(t -> new TeamDto(t, new TeamStatistics(null, null, 0, t.getAdds()), t.isCommissioner()))
                 .orElseThrow(() -> new MissingResourceException("No team found for current user in league " + leagueId));
     }

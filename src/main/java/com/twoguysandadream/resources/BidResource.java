@@ -14,7 +14,6 @@ import com.twoguysandadream.core.LeagueRepository;
 import com.twoguysandadream.core.exception.BidException;
 import com.twoguysandadream.security.AuctionUser;
 import com.twoguysandadream.security.AuctionUserRepository;
-import com.twoguysandadream.security.NotRegisteredException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -95,12 +94,9 @@ public class BidResource {
 
     private long getTeam(AuctionUser user, long leagueId) throws MissingResourceException {
 
-        return userRepository.findTeamId(toTeamId(user), leagueId)
-            .orElseThrow(() -> new MissingResourceException("team [" + "-" + user.getId() + "-" +leagueId + "]"));
-    }
-
-    private long toTeamId(AuctionUser user) {
-        return user.getId().orElseThrow(() -> new NotRegisteredException(user.getUsername()));
+        return userRepository.findTeamId(user.getId(), leagueId)
+            .orElseThrow(() -> new MissingResourceException(
+                "team for user [" + user.getId() + "] in league [" + leagueId + "]"));
     }
 
     private static class NewBid {

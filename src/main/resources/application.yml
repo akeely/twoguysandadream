@@ -2,8 +2,8 @@ spring:
   datasource:
     driverClassName: com.mysql.jdbc.Driver
     url: jdbc:mysql://localhost:3306/auction
-    username: root
-    password: root
+    # Credentials are not checked in. Set SPRING_DATASOURCE_USERNAME and SPRING_DATASOURCE_PASSWORD (or use the dev
+    # profile for a local database).
     test-on-borrow: true
     validation-query: SELECT 1
 

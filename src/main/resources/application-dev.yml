@@ -1,4 +1,8 @@
 spring:
+  datasource:
+    # Local development database only.
+    username: root
+    password: root
   thymeleaf:
     cache: false
 

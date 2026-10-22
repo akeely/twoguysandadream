@@ -3,7 +3,6 @@ package com.twoguysandadream.dal;
 import javax.sql.DataSource;
 
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.PropertySource;
 import org.springframework.context.support.PropertySourcesPlaceholderConfigurer;
@@ -12,8 +11,9 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 /**
  * Wires the DAOs against an in-memory H2 database running in MySQL compatibility mode, using the production queries.
+ *
+ * Intentionally not annotated with {@code @Configuration}, so that the application's component scan does not pick it up.
  */
-@Configuration
 @PropertySource("classpath:twoguysandadream-queries.xml")
 @Import({BidDao.class, TeamDao.class, LeagueDao.class})
 public class DaoTestConfiguration {
