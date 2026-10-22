@@ -1,7 +1,7 @@
 package com.twoguysandadream.core;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.util.Collections;
@@ -9,10 +9,10 @@ import java.util.Iterator;
 import java.util.Set;
 import java.util.TreeSet;
 
-import org.junit.Test;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+
 import com.google.common.collect.ImmutableSet;
 
 /**
@@ -116,7 +116,7 @@ public class JsonContractTest {
 
     private static void assertDecimal(BigDecimal expected, JsonNode actual) {
 
-        assertEquals("Expected " + expected + " but was " + actual, 0, expected.compareTo(actual.decimalValue()));
+        assertEquals(0, expected.compareTo(actual.decimalValue()), "Expected " + expected + " but was " + actual);
     }
 
     private static void assertFields(JsonNode json, String... expected) {
@@ -125,6 +125,6 @@ public class JsonContractTest {
         for (Iterator<String> names = json.fieldNames(); names.hasNext(); ) {
             actual.add(names.next());
         }
-        assertEquals("Unexpected JSON fields.", new TreeSet<>(ImmutableSet.copyOf(expected)), actual);
+        assertEquals(new TreeSet<>(ImmutableSet.copyOf(expected)), actual, "Unexpected JSON fields.");
     }
 }

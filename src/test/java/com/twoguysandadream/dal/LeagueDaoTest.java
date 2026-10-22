@@ -1,12 +1,12 @@
 package com.twoguysandadream.dal;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.concurrent.TimeUnit;
 
-import org.junit.Before;
-import org.junit.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import com.twoguysandadream.core.LeagueSettings;
@@ -19,7 +19,7 @@ public class LeagueDaoTest extends DaoTestSupport {
     @Autowired
     private LeagueDao leagueDao;
 
-    @Before
+    @BeforeEach
     public void setUp() {
 
         insertLeague(60, BID_TIME_EXTENSION, BID_TIME_BUFFER);
@@ -33,8 +33,8 @@ public class LeagueDaoTest extends DaoTestSupport {
 
         long existingExpiration = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(20);
 
-        assertEquals("Expiration should not be extended.", existingExpiration,
-            getSettings().getExpirationTime(existingExpiration));
+        assertEquals(existingExpiration, getSettings().getExpirationTime(existingExpiration),
+            "Expiration should not be extended.");
     }
 
     @Test
@@ -45,7 +45,7 @@ public class LeagueDaoTest extends DaoTestSupport {
         long expiration = getSettings().getExpirationTime(existingExpiration);
 
         long expected = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(BID_TIME_EXTENSION);
-        assertTrue("Expiration should be extended.", Math.abs(expected - expiration) < 1000);
+        assertTrue(Math.abs(expected - expiration) < 1000, "Expiration should be extended.");
     }
 
     private LeagueSettings getSettings() {

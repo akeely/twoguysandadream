@@ -4,19 +4,16 @@ import java.util.Collections;
 
 import javax.sql.DataSource;
 
-import org.junit.Before;
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
-import org.springframework.test.context.ContextConfiguration;
-import org.springframework.test.context.junit4.SpringRunner;
+import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 import com.twoguysandadream.core.Player;
 
-@RunWith(SpringRunner.class)
-@ContextConfiguration(classes = DaoTestConfiguration.class)
+@SpringJUnitConfig(DaoTestConfiguration.class)
 public abstract class DaoTestSupport {
 
     protected static final long LEAGUE_ID = 1;
@@ -30,7 +27,7 @@ public abstract class DaoTestSupport {
 
     protected JdbcTemplate jdbcTemplate;
 
-    @Before
+    @BeforeEach
     public void resetSchema() {
 
         new ResourceDatabasePopulator(new ClassPathResource("db/dao-schema.sql")).execute(dataSource);

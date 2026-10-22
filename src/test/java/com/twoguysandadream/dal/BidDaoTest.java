@@ -1,17 +1,17 @@
 package com.twoguysandadream.dal;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
-import org.junit.Before;
-import org.junit.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import com.google.common.collect.Iterables;
@@ -24,7 +24,7 @@ public class BidDaoTest extends DaoTestSupport {
     @Autowired
     private BidDao bidDao;
 
-    @Before
+    @BeforeEach
     public void setUp() {
 
         insertLeague(60, 30, 10);
@@ -42,8 +42,8 @@ public class BidDaoTest extends DaoTestSupport {
         bidDao.create(LEAGUE_ID, new Bid(null, null, player(PLAYER_ID), BigDecimal.ZERO, EXPIRATION_TIME));
 
         Bid bid = Iterables.getOnlyElement(bidDao.findAll(LEAGUE_ID));
-        assertEquals("Unexpected player.", PLAYER_ID, bid.player().id());
-        assertNull("Bid should not have a team.", bid.teamId());
+        assertEquals(PLAYER_ID, bid.player().id(), "Unexpected player.");
+        assertNull(bid.teamId(), "Bid should not have a team.");
     }
 
     @Test
@@ -54,8 +54,8 @@ public class BidDaoTest extends DaoTestSupport {
         Map<Long, Collection<Bid>> bids = bidDao.findAll();
 
         Bid bid = Iterables.getOnlyElement(bids.get(LEAGUE_ID));
-        assertEquals("Unexpected player.", PLAYER_ID, bid.player().id());
-        assertNull("Bid should not have a team.", bid.teamId());
+        assertEquals(PLAYER_ID, bid.player().id(), "Unexpected player.");
+        assertNull(bid.teamId(), "Bid should not have a team.");
     }
 
     @Test
@@ -66,8 +66,8 @@ public class BidDaoTest extends DaoTestSupport {
 
         bidDao.save(LEAGUE_ID, new Bid(null, null, existing.player(), existing.amount(), EXPIRATION_TIME + 1));
 
-        assertEquals("Expiration time should be updated.", EXPIRATION_TIME + 1,
-            Iterables.getOnlyElement(bidDao.findAll(LEAGUE_ID)).expirationTime());
+        assertEquals(EXPIRATION_TIME + 1, Iterables.getOnlyElement(bidDao.findAll(LEAGUE_ID)).expirationTime(),
+            "Expiration time should be updated.");
     }
 
     @Test
@@ -76,7 +76,7 @@ public class BidDaoTest extends DaoTestSupport {
         insertAuction(PLAYER_ID, TEAM_ID, "1", EXPIRATION_TIME);
         Bid existing = Iterables.getOnlyElement(bidDao.findAll(LEAGUE_ID));
 
-        assertTrue("Replace should succeed.", bidDao.replace(LEAGUE_ID, existing, newBid(OTHER_TEAM_ID, "2")));
+        assertTrue(bidDao.replace(LEAGUE_ID, existing, newBid(OTHER_TEAM_ID, "2")), "Replace should succeed.");
 
         assertStoredBid(OTHER_TEAM_ID, "2");
     }
@@ -87,7 +87,7 @@ public class BidDaoTest extends DaoTestSupport {
         insertAuction(PLAYER_ID, null, "0", EXPIRATION_TIME);
         Bid existing = Iterables.getOnlyElement(bidDao.findAll(LEAGUE_ID));
 
-        assertTrue("Replace should succeed.", bidDao.replace(LEAGUE_ID, existing, newBid(TEAM_ID, "0.5")));
+        assertTrue(bidDao.replace(LEAGUE_ID, existing, newBid(TEAM_ID, "0.5")), "Replace should succeed.");
 
         assertStoredBid(TEAM_ID, "0.5");
     }
@@ -100,9 +100,9 @@ public class BidDaoTest extends DaoTestSupport {
 
         insertAuction(PLAYER_ID, TEAM_ID, "1", EXPIRATION_TIME);
         Bid stale = Iterables.getOnlyElement(bidDao.findAll(LEAGUE_ID));
-        assertTrue("First replace should succeed.", bidDao.replace(LEAGUE_ID, stale, newBid(OTHER_TEAM_ID, "3")));
+        assertTrue(bidDao.replace(LEAGUE_ID, stale, newBid(OTHER_TEAM_ID, "3")), "First replace should succeed.");
 
-        assertFalse("Stale replace should fail.", bidDao.replace(LEAGUE_ID, stale, newBid(TEAM_ID, "2")));
+        assertFalse(bidDao.replace(LEAGUE_ID, stale, newBid(TEAM_ID, "2")), "Stale replace should fail.");
 
         assertStoredBid(OTHER_TEAM_ID, "3");
     }
@@ -112,11 +112,11 @@ public class BidDaoTest extends DaoTestSupport {
 
         insertAuction(PLAYER_ID, TEAM_ID, "1", EXPIRATION_TIME);
         Bid existing = Iterables.getOnlyElement(bidDao.findAll(LEAGUE_ID));
-        assertTrue("Remove should succeed.", bidDao.remove(LEAGUE_ID, existing));
+        assertTrue(bidDao.remove(LEAGUE_ID, existing), "Remove should succeed.");
 
-        assertFalse("Replace should fail.", bidDao.replace(LEAGUE_ID, existing, newBid(OTHER_TEAM_ID, "2")));
+        assertFalse(bidDao.replace(LEAGUE_ID, existing, newBid(OTHER_TEAM_ID, "2")), "Replace should fail.");
 
-        assertTrue("Bid should not be recreated.", bidDao.findAll(LEAGUE_ID).isEmpty());
+        assertTrue(bidDao.findAll(LEAGUE_ID).isEmpty(), "Bid should not be recreated.");
     }
 
     @Test
@@ -125,9 +125,9 @@ public class BidDaoTest extends DaoTestSupport {
         insertAuction(PLAYER_ID, TEAM_ID, "1", EXPIRATION_TIME);
         Bid existing = Iterables.getOnlyElement(bidDao.findAll(LEAGUE_ID));
 
-        assertTrue("Remove should succeed.", bidDao.remove(LEAGUE_ID, existing));
+        assertTrue(bidDao.remove(LEAGUE_ID, existing), "Remove should succeed.");
 
-        assertTrue("Bid should be removed.", bidDao.findAll(LEAGUE_ID).isEmpty());
+        assertTrue(bidDao.findAll(LEAGUE_ID).isEmpty(), "Bid should be removed.");
     }
 
     @Test
@@ -136,9 +136,9 @@ public class BidDaoTest extends DaoTestSupport {
         insertAuction(PLAYER_ID, null, "0", EXPIRATION_TIME);
         Bid existing = Iterables.getOnlyElement(bidDao.findAll(LEAGUE_ID));
 
-        assertTrue("Remove should succeed.", bidDao.remove(LEAGUE_ID, existing));
+        assertTrue(bidDao.remove(LEAGUE_ID, existing), "Remove should succeed.");
 
-        assertTrue("Bid should be removed.", bidDao.findAll(LEAGUE_ID).isEmpty());
+        assertTrue(bidDao.findAll(LEAGUE_ID).isEmpty(), "Bid should be removed.");
     }
 
     /**
@@ -149,9 +149,9 @@ public class BidDaoTest extends DaoTestSupport {
 
         insertAuction(PLAYER_ID, TEAM_ID, "1", EXPIRATION_TIME);
         Bid stale = Iterables.getOnlyElement(bidDao.findAll(LEAGUE_ID));
-        assertTrue("Replace should succeed.", bidDao.replace(LEAGUE_ID, stale, newBid(OTHER_TEAM_ID, "2")));
+        assertTrue(bidDao.replace(LEAGUE_ID, stale, newBid(OTHER_TEAM_ID, "2")), "Replace should succeed.");
 
-        assertFalse("Stale remove should fail.", bidDao.remove(LEAGUE_ID, stale));
+        assertFalse(bidDao.remove(LEAGUE_ID, stale), "Stale remove should fail.");
 
         assertStoredBid(OTHER_TEAM_ID, "2");
     }
@@ -165,7 +165,7 @@ public class BidDaoTest extends DaoTestSupport {
 
         List<Bid> bids = bidDao.findAll(LEAGUE_ID);
         Bid stored = Iterables.getOnlyElement(bids);
-        assertEquals("Unexpected leading team.", (Long) teamId, stored.teamId());
-        assertEquals("Unexpected amount.", 0, new BigDecimal(amount).compareTo(stored.amount()));
+        assertEquals((Long) teamId, stored.teamId(), "Unexpected leading team.");
+        assertEquals(0, new BigDecimal(amount).compareTo(stored.amount()), "Unexpected amount.");
     }
 }

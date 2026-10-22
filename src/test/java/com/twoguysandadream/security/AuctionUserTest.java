@@ -1,12 +1,11 @@
 package com.twoguysandadream.security;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-
-import org.junit.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
 
 public class AuctionUserTest {
 
@@ -18,8 +17,8 @@ public class AuctionUserTest {
 
         JsonNode json = new ObjectMapper().valueToTree(new AuctionUser(1, "user@example.com"));
 
-        assertFalse("Password should not be serialized.", json.has("password"));
-        assertEquals("Unexpected id.", 1, json.get("id").asLong());
-        assertEquals("Unexpected username.", "user@example.com", json.get("username").asText());
+        assertFalse(json.has("password"), "Password should not be serialized.");
+        assertEquals(1, json.get("id").asLong(), "Unexpected id.");
+        assertEquals("user@example.com", json.get("username").asText(), "Unexpected username.");
     }
 }

@@ -1,11 +1,11 @@
 package com.twoguysandadream.dal;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.junit.Before;
-import org.junit.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 public class TeamDaoTest extends DaoTestSupport {
@@ -13,7 +13,7 @@ public class TeamDaoTest extends DaoTestSupport {
     @Autowired
     private TeamDao teamDao;
 
-    @Before
+    @BeforeEach
     public void setUp() {
 
         insertLeague(60, 30, 10);
@@ -26,7 +26,7 @@ public class TeamDaoTest extends DaoTestSupport {
 
         teamDao.incrementAdds(LEAGUE_ID, TEAM_ID);
 
-        assertEquals("Unexpected adds.", 2, getAdds(TEAM_ID));
+        assertEquals(2, getAdds(TEAM_ID), "Unexpected adds.");
     }
 
     @Test
@@ -34,9 +34,9 @@ public class TeamDaoTest extends DaoTestSupport {
 
         insertTeam(TEAM_ID, 1);
 
-        assertTrue("Decrement should succeed.", teamDao.decrementAdds(LEAGUE_ID, TEAM_ID));
+        assertTrue(teamDao.decrementAdds(LEAGUE_ID, TEAM_ID), "Decrement should succeed.");
 
-        assertEquals("Unexpected adds.", 0, getAdds(TEAM_ID));
+        assertEquals(0, getAdds(TEAM_ID), "Unexpected adds.");
     }
 
     @Test
@@ -44,9 +44,9 @@ public class TeamDaoTest extends DaoTestSupport {
 
         insertTeam(TEAM_ID, 0);
 
-        assertFalse("Decrement should fail.", teamDao.decrementAdds(LEAGUE_ID, TEAM_ID));
+        assertFalse(teamDao.decrementAdds(LEAGUE_ID, TEAM_ID), "Decrement should fail.");
 
-        assertEquals("Adds should not go negative.", 0, getAdds(TEAM_ID));
+        assertEquals(0, getAdds(TEAM_ID), "Adds should not go negative.");
     }
 
     private int getAdds(long teamId) {
