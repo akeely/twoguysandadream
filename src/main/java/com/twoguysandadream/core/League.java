@@ -2,6 +2,7 @@ package com.twoguysandadream.core;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -129,11 +130,22 @@ public class League {
             return description;
         }
 
-        public static DraftStatus fromDescription(String description) {
+        /**
+         * The status with the given description, ignoring case, if there is one.
+         */
+        public static Optional<DraftStatus> parse(String description) {
 
             return ImmutableList.copyOf(DraftStatus.values()).stream()
                     .filter(s -> s.description.equalsIgnoreCase(description))
-                    .findAny()
+                    .findAny();
+        }
+
+        /**
+         * The status with the given description, ignoring case, or open if there isn't one.
+         */
+        public static DraftStatus fromDescription(String description) {
+
+            return parse(description)
                     .orElseGet(() -> {
                         LOG.warn("Unknown draft status description: {}.", description);
                         return OPEN;

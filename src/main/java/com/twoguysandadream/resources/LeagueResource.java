@@ -48,7 +48,10 @@ public class LeagueResource {
                 .filter(Team::commissioner)
                 .orElseThrow(() -> new AuthorizationException("Must be commissioner to update draft status."));
 
-        leagueRepository.updateDraftStatus(leagueId, League.DraftStatus.fromDescription(draftStatus.getStatus()));
+        League.DraftStatus newStatus = League.DraftStatus.parse(draftStatus.getStatus())
+                .orElseThrow(() -> new InvalidArgumentException("Unknown draft status: " + draftStatus.getStatus()));
+
+        leagueRepository.updateDraftStatus(leagueId, newStatus);
     }
 
     private static class DraftStatusDto {

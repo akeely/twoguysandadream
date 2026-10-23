@@ -104,6 +104,34 @@ public class LeagueResourceTest {
         }
 
         /**
+         * Previously an unknown status was treated as open, so a typo while pausing would resume the draft.
+         */
+        @Test
+        @DisplayName("is a bad request, without changing the draft, for a status that doesn't exist")
+        void unknownStatus() throws Exception {
+
+            givenUsersTeamIsCommissioner(true);
+
+            changeDraftStatus("pause").andExpect(status().isBadRequest());
+
+            verify(leagueRepository, never()).updateDraftStatus(anyLong(), any());
+        }
+
+        @Test
+        @DisplayName("is a bad request, without changing the draft, without a status")
+        void missingStatus() throws Exception {
+
+            givenUsersTeamIsCommissioner(true);
+
+            mockMvc.perform(put("/api/league/{leagueId}/draftstatus", LEAGUE_ID)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{}"))
+                .andExpect(status().isBadRequest());
+
+            verify(leagueRepository, never()).updateDraftStatus(anyLong(), any());
+        }
+
+        /**
          * The user is logged in, but not allowed to change the draft status, so this is forbidden, not unauthorized.
          */
         @Test

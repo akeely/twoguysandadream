@@ -23,6 +23,14 @@ public class LeagueTest {
         assertEquals(expected, League.DraftStatus.fromDescription(description));
     }
 
+    @Test
+    @DisplayName("doesn't recognize a draft status that doesn't exist")
+    void unknownDraftStatus() {
+
+        assertTrue(League.DraftStatus.parse("pause").isEmpty());
+        assertTrue(League.DraftStatus.parse(null).isEmpty());
+    }
+
     @ParameterizedTest(name = "\"{0}\" is {1}")
     @CsvSource({"auction, AUCTION", "rfa, RFA", "RFA, RFA"})
     @DisplayName("reads its draft type from the stored description, ignoring case")
