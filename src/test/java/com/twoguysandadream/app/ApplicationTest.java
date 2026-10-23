@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationInfo;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,7 +29,9 @@ public class ApplicationTest extends AppTestSupport {
     @DisplayName("migrates the database to the latest schema on startup")
     public void testMigrations_applied() {
 
-        assertEquals("1.4", flyway.info().current().getVersion().getVersion(), "Unexpected schema version.");
+        MigrationInfo[] migrations = flyway.info().all();
+        assertEquals(migrations[migrations.length - 1].getVersion(), flyway.info().current().getVersion(),
+            "The latest migration should be applied.");
         assertEquals(0, flyway.info().pending().length, "All migrations should be applied.");
     }
 

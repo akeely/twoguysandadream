@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -190,10 +189,6 @@ public class BidDaoTest extends DaoTestSupport {
      * Each league runs its own draft, so the same player can be nominated in more than one league.
      */
     @Test
-    @Disabled("Known bug: after the V1.4 migration the auction_players primary key is (playerid) alone, because "
-        + "dropping the league column dropped it from the key and (leagueid, playerid) was never added back as it "
-        + "was for players_won. Nominating a player already up for auction in another league fails with a "
-        + "duplicate key error.")
     @DisplayName("can be for the same player in two leagues at once")
     public void testCreate_samePlayerInTwoLeagues() {
 
