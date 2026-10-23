@@ -7,7 +7,6 @@ import java.util.Map;
 import java.util.OptionalLong;
 
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,8 +55,6 @@ public class AuctionUserDaoTest extends DaoTestSupport {
     }
 
     @Test
-    @Disabled("Known bug: passwd.email is varchar(30), so registering an email address longer than 30 characters "
-        + "fails (strict SQL mode) or truncates it so the user is never found again (non-strict).")
     @DisplayName("can register with a long email address")
     void longEmail() {
 
