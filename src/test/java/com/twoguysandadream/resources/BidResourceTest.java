@@ -91,6 +91,20 @@ public class BidResourceTest {
                 .andExpect(jsonPath("$[*].player.id").value(contains((int) PLAYER_ID)));
         }
 
+        /**
+         * Bids are still accepted in the final second, so the auction must still be shown.
+         */
+        @Test
+        @DisplayName("shows an auction in its final second")
+        void showsAuctionInFinalSecond() throws Exception {
+
+            givenLeague(League.DraftStatus.OPEN, auctionEndingInMillis(PLAYER_ID, 500));
+
+            mockMvc.perform(get("/api/league/{leagueId}/bid", LEAGUE_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].player.id").value(contains((int) PLAYER_ID)));
+        }
+
         @Test
         @DisplayName("shows expired auctions while the draft is paused")
         void showsExpiredAuctionsWhilePaused() throws Exception {
@@ -245,7 +259,12 @@ public class BidResourceTest {
 
     private static Bid auction(long playerId, int secondsRemaining) {
 
+        return auctionEndingInMillis(playerId, secondsRemaining * 1000L);
+    }
+
+    private static Bid auctionEndingInMillis(long playerId, long millisRemaining) {
+
         return new Bid(TEAM_ID, "team", new Player(playerId, "player", Collections.emptyList(), "BOS", 1),
-            BigDecimal.ONE, System.currentTimeMillis() + secondsRemaining * 1000L);
+            BigDecimal.ONE, System.currentTimeMillis() + millisRemaining);
     }
 }

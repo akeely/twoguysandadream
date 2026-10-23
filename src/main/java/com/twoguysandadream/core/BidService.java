@@ -164,7 +164,7 @@ public class BidService {
 
     private boolean isExpired(Bid bid, League.DraftStatus status) {
 
-        return bid.expirationTime() < System.currentTimeMillis() && status != League.DraftStatus.PAUSED;
+        return bid.hasExpired() && status != League.DraftStatus.PAUSED;
     }
 
     private RosteredPlayer toRosteredPlayer(Bid bid) {

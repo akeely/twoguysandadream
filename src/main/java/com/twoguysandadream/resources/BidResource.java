@@ -92,7 +92,7 @@ public class BidResource {
     private List<Bid> getActiveBids(League league) {
 
         return league.getAuctionBoard().stream()
-            .filter(b -> b.getSecondsRemaining() > 0 || league.isPaused())
+            .filter(b -> !b.hasExpired() || league.isPaused())
             .collect(Collectors.toList());
     }
 
