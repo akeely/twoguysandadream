@@ -36,7 +36,7 @@ public class TeamResource {
         this.userRepository = userRepository;
     }
 
-    @GetMapping
+    @GetMapping(path = {"", "/"})
     public List<TeamDto> findAll(@PathVariable("leagueId") long leagueId)
         throws MissingResourceException {
 

@@ -32,7 +32,7 @@ public class LeagueResource {
         this.userRepository = userRepository;
     }
 
-    @GetMapping(path = "/{leagueId}")
+    @GetMapping(path = {"/{leagueId}", "/{leagueId}/"})
     public League findOne(@PathVariable long leagueId) throws MissingResourceException {
         return leagueRepository.findOne(leagueId)
                 .orElseThrow(() -> new MissingResourceException("league: " + leagueId));
