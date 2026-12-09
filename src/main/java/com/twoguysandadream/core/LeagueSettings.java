@@ -48,6 +48,27 @@ public class LeagueSettings {
         return minimumBid;
     }
 
+    /**
+     * The amount of time before a new auction expires, in seconds.
+     */
+    public long auctionLengthSeconds() {
+        return toSeconds(auctionLength);
+    }
+
+    /**
+     * The amount of time an auction is extended to when a new bid is made, in seconds.
+     */
+    public long bidTimeExtensionSeconds() {
+        return toSeconds(bidTimeExtension);
+    }
+
+    /**
+     * The time window when the remaining auction time should be modified, in seconds.
+     */
+    public long bidTimeBufferSeconds() {
+        return toSeconds(bidTimeBuffer);
+    }
+
     public long getExpirationTime(Long existingExpirationTime) {
 
         long currentTime = System.currentTimeMillis();
@@ -65,5 +86,9 @@ public class LeagueSettings {
 
     private long toMillis(long seconds) {
         return TimeUnit.MILLISECONDS.convert(seconds, TimeUnit.SECONDS);
+    }
+
+    private long toSeconds(long millis) {
+        return TimeUnit.SECONDS.convert(millis, TimeUnit.MILLISECONDS);
     }
 }

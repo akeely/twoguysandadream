@@ -70,6 +70,31 @@ final class Browser {
         return change(put("/api/league/{leagueId}/draftstatus", leagueId), "{\"status\": \"" + status + "\"}");
     }
 
+    ResultActions commissioner(long leagueId) throws Exception {
+
+        return view(get("/api/league/{leagueId}/commissioner", leagueId));
+    }
+
+    ResultActions changeCommissionerStatus(long leagueId, String status) throws Exception {
+
+        return change(put("/api/league/{leagueId}/commissioner/status", leagueId),
+            "{\"status\": \"" + status + "\"}");
+    }
+
+    ResultActions changeCommissionerSettings(long leagueId, long auctionLength, long bidTimeExtension,
+            long bidTimeBuffer) throws Exception {
+
+        return change(put("/api/league/{leagueId}/commissioner/settings", leagueId),
+            "{\"auctionLength\": " + auctionLength + ", \"bidTimeExtension\": " + bidTimeExtension
+                + ", \"bidTimeBuffer\": " + bidTimeBuffer + "}");
+    }
+
+    ResultActions changeTeamAdds(long leagueId, long teamId, int adds) throws Exception {
+
+        return change(put("/api/league/{leagueId}/commissioner/teams/{teamId}/adds", leagueId, teamId),
+            "{\"adds\": " + adds + "}");
+    }
+
     ResultActions adminUsers() throws Exception {
 
         return view(get("/api/admin/user"));

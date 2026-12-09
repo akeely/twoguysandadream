@@ -29,4 +29,15 @@ public interface LeagueRepository {
     long create(NewLeague league);
 
     void updateDraftStatus(long id, League.DraftStatus newStatus) throws MissingResourceException;
+
+    /**
+     * Change how long auctions run and when bids extend them.
+     *
+     * @param id The league to update.
+     * @param auctionLength The amount of time before a new auction expires, in seconds.
+     * @param bidTimeExtension The amount of time an auction is extended to when a new bid is made, in seconds.
+     * @param bidTimeBuffer The time window when the remaining auction time should be modified, in seconds.
+     */
+    void updateSettings(long id, long auctionLength, long bidTimeExtension, long bidTimeBuffer)
+            throws MissingResourceException;
 }

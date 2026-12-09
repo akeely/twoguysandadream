@@ -140,6 +140,28 @@ public class TeamDaoTest extends DaoTestSupport {
 
             assertEquals(0, team(TEAM_ID).adds(), "Adds should not go negative.");
         }
+
+        @Test
+        @DisplayName("that can be set by the commissioner")
+        void setDirectly() {
+
+            insertTeam(TEAM_ID, 1);
+
+            assertTrue(teamDao.updateAdds(LEAGUE_ID, TEAM_ID, 9), "Update should succeed.");
+
+            assertEquals(9, team(TEAM_ID).adds());
+        }
+
+        @Test
+        @DisplayName("that can only be set for a team in the league")
+        void onlyInLeague() {
+
+            insertTeam(OTHER_LEAGUE_ID, TEAM_ID, TEAM_ID, 1);
+
+            assertFalse(teamDao.updateAdds(LEAGUE_ID, TEAM_ID, 9), "Update should fail.");
+
+            assertEquals(1, teamDao.findOne(OTHER_LEAGUE_ID, TEAM_ID).orElseThrow().adds());
+        }
     }
 
     private Team team(long teamId) {

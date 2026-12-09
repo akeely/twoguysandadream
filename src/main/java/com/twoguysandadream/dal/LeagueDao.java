@@ -55,6 +55,8 @@ public class LeagueDao implements LeagueRepository {
     private String createPositionQuery;
     @Value("${league.updateDraftStatus}")
     private String updateDraftStatusQuery;
+    @Value("${league.updateSettings}")
+    private String updateSettingsQuery;
 
     @Autowired
     public LeagueDao(NamedParameterJdbcTemplate jdbcTemplate, BidRepository bidRepository,
@@ -159,6 +161,23 @@ public class LeagueDao implements LeagueRepository {
             // a race condition where the bids can be won before the unpause finishes resetting the expiration
             // timestamps.
             updateAllExpirationTimes(id, System.currentTimeMillis() + DAY_IN_MILLIS);
+        }
+    }
+
+    @Transactional
+    @Override
+    public void updateSettings(long id, long auctionLength, long bidTimeExtension, long bidTimeBuffer)
+            throws MissingResourceException {
+
+        Map<String, Object> params = ImmutableMap.<String, Object>builder()
+                .put("leagueId", id)
+                .put("auctionLength", auctionLength)
+                .put("bidTimeExtension", bidTimeExtension)
+                .put("bidTimeBuffer", bidTimeBuffer)
+                .build();
+
+        if (jdbcTemplate.update(updateSettingsQuery, params) == 0) {
+            throw new MissingResourceException("league=" + id);
         }
     }
 

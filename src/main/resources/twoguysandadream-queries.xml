@@ -28,6 +28,13 @@
     <entry key="league.updateDraftStatus"><![CDATA[
        UPDATE leagues SET draft_status = :draftStatus WHERE id = :leagueId
     ]]></entry>
+    <entry key="league.updateSettings"><![CDATA[
+       UPDATE leagues
+       SET auction_length = :auctionLength,
+           bid_time_ext = :bidTimeExtension,
+           bid_time_buff = :bidTimeBuffer
+       WHERE id = :leagueId
+    ]]></entry>
     <entry key="team.findAll"><![CDATA[
        SELECT t.id,t.name,t.num_adds,t.money_plusminus,(l.ownerid = t.ownerid) AS is_commissioner
        FROM teams t
@@ -73,6 +80,12 @@
        WHERE leagueid = :leagueId
          AND id = :teamId
          AND num_adds > 0
+    ]]></entry>
+    <entry key="team.updateAdds"><![CDATA[
+       UPDATE teams
+       SET num_adds = :adds
+       WHERE leagueid = :leagueId
+         AND id = :teamId
     ]]></entry>
     <entry key="team.findRosters"><![CDATA[
        SELECT p.playerid,p.name,p.position,p.team AS realTeam,p.`rank`, pw.price,t.id AS teamId

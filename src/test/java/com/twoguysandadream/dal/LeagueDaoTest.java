@@ -101,6 +101,26 @@ public class LeagueDaoTest extends DaoTestSupport {
         assertFalse(leagueDao.existsByName("Unknown League"));
     }
 
+    @Test
+    @DisplayName("can have their draft timing changed")
+    void updateSettings() throws Exception {
+
+        leagueDao.updateSettings(LEAGUE_ID, 90, 45, 15);
+
+        LeagueSettings settings = settings();
+        assertEquals(90, settings.auctionLengthSeconds());
+        assertEquals(45, settings.bidTimeExtensionSeconds());
+        assertEquals(15, settings.bidTimeBufferSeconds());
+    }
+
+    @Test
+    @DisplayName("can't have their draft timing changed if they don't exist")
+    void updateSettingsUnknownLeague() {
+
+        assertThrows(MissingResourceException.class,
+            () -> leagueDao.updateSettings(OTHER_LEAGUE_ID, 90, 45, 15));
+    }
+
     @Nested
     @DisplayName("time their auctions with the stored bid extension and buffer")
     class Timing {

@@ -24,4 +24,11 @@ public interface TeamRepository {
      * @return true if an add was used, false if the team has no adds remaining.
      */
     boolean decrementAdds(long leagueId, long teamId);
+
+    /**
+     * Set the number of adds a team has.
+     *
+     * @return true if the team exists in the league and was updated.
+     */
+    boolean updateAdds(long leagueId, long teamId, int adds);
 }
