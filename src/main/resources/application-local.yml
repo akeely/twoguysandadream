@@ -1,0 +1,38 @@
+spring:
+  datasource:
+    # The local MySQL from docker-compose.yml.
+    username: root
+    password: root
+  flyway:
+    # The local seed adds demo users so the admin tools have someone to choose from.
+    locations: classpath:db/migration,classpath:db/local
+  security:
+    oauth2:
+      client:
+        registration:
+          mock-admin:
+            client-id: tgaad-local
+            client-secret: tgaad-local-secret
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+            scope: [read]
+            provider: mock-admin
+          mock-user:
+            client-id: tgaad-local
+            client-secret: tgaad-local-secret
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+            scope: [read]
+            provider: mock-user
+        provider:
+          # WireMock from docker-compose.yml. These are plain OAuth 2.0 endpoints, so no Google credentials are needed.
+          mock-admin:
+            authorization-uri: http://localhost:8081/mock/authorize/admin
+            token-uri: http://localhost:8081/mock/token/admin
+            user-info-uri: http://localhost:8081/mock/userinfo/admin
+            user-name-attribute: email
+          mock-user:
+            authorization-uri: http://localhost:8081/mock/authorize/user
+            token-uri: http://localhost:8081/mock/token/user
+            user-info-uri: http://localhost:8081/mock/userinfo/user
+            user-name-attribute: email

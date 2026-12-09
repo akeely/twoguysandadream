@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Local sign in - Two Guys and a Dream</title>
+    <style>
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: grid;
+            place-items: center;
+            font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+            background: #f3f6f2;
+            color: #22352c;
+        }
+        main {
+            width: min(420px, calc(100% - 32px));
+            padding: 28px;
+            border: 1px solid #cbd8c8;
+            border-radius: 14px;
+            background: #fff;
+            box-shadow: 0 10px 30px rgba(20, 60, 42, 0.08);
+        }
+        h1 { margin: 0 0 4px; font-size: 1.4rem; }
+        p { margin: 0 0 18px; color: #5c6f64; line-height: 1.5; }
+        a {
+            display: block;
+            margin-top: 10px;
+            padding: 12px 14px;
+            border: 1px solid #277553;
+            border-radius: 10px;
+            color: #1f6346;
+            font-weight: 600;
+            text-decoration: none;
+        }
+        a:hover { background: #eef6f0; }
+        small { display: block; margin-top: 18px; color: #7b8b81; }
+    </style>
+</head>
+<body>
+<main>
+    <h1>Local sign in</h1>
+    <p>Choose a demo user. These accounts and the OAuth provider are only available with the <code>local</code> profile.</p>
+    <a href="/oauth2/authorization/mock-admin">Sign in as Admin User (admin@example.com)</a>
+    <a href="/oauth2/authorization/mock-user">Sign in as Regular User (user@example.com)</a>
+    <small>To switch users, return to <code>/local/login</code> and choose again.</small>
+</main>
+</body>
+</html>
