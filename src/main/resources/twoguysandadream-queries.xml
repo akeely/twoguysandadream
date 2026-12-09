@@ -11,8 +11,19 @@
        FROM leagues
        WHERE name = :leagueName
     ]]></entry>
+    <entry key="league.existsByName"><![CDATA[
+       SELECT COUNT(*) FROM leagues WHERE name = :leagueName
+    ]]></entry>
     <entry key="league.rosterSpots"><![CDATA[
        SELECT COUNT(*) FROM positions WHERE leagueid = :leagueId
+    ]]></entry>
+    <entry key="league.create"><![CDATA[
+       INSERT INTO leagues
+           (name, ownerid, draft_type, draft_status, sport, max_teams, salary_cap, auction_length, bid_time_ext,
+            bid_time_buff)
+       VALUES
+           (:name, :ownerId, :draftType, 'open', :sport, :maxTeams, :salaryCap, :auctionLength, :bidTimeExtension,
+            :bidTimeBuffer)
     ]]></entry>
     <entry key="league.updateDraftStatus"><![CDATA[
        UPDATE leagues SET draft_status = :draftStatus WHERE id = :leagueId
@@ -39,6 +50,10 @@
            ON t.leagueid=l.id
        WHERE t.leagueid = :leagueId
          AND t.ownerid = :ownerId
+    ]]></entry>
+    <entry key="team.create"><![CDATA[
+       INSERT INTO teams (ownerid, name, leagueid, num_adds, money_plusminus, sport)
+       VALUES (:ownerId, :name, :leagueId, 0, 0, :sport)
     ]]></entry>
     <entry key="team.save"><![CDATA[
        UPDATE teams
@@ -67,6 +82,18 @@
        JOIN teams t
          ON t.id=pw.teamid
        WHERE pw.leagueid = :leagueId
+    ]]></entry>
+    <entry key="position.create"><![CDATA[
+       INSERT INTO positions (leagueid, position) VALUES (:leagueId, :position)
+    ]]></entry>
+    <entry key="user.findByEmail"><![CDATA[
+       SELECT id, name, email, is_admin FROM passwd WHERE email = :email
+    ]]></entry>
+    <entry key="user.findAll"><![CDATA[
+       SELECT id, name, email, is_admin FROM passwd ORDER BY name, email
+    ]]></entry>
+    <entry key="user.isAdmin"><![CDATA[
+       SELECT is_admin FROM passwd WHERE id = :userId
     ]]></entry>
     <entry key="user.create"><![CDATA[
        INSERT INTO passwd (name, email) VALUES ('Tmp User', :email)

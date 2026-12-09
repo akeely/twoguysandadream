@@ -70,6 +70,21 @@ final class Browser {
         return change(put("/api/league/{leagueId}/draftstatus", leagueId), "{\"status\": \"" + status + "\"}");
     }
 
+    ResultActions adminUsers() throws Exception {
+
+        return view(get("/api/admin/user"));
+    }
+
+    ResultActions createLeague(String league) throws Exception {
+
+        return change(post("/api/admin/league"), league);
+    }
+
+    ResultActions league(long leagueId) throws Exception {
+
+        return view(get("/api/league/{leagueId}", leagueId));
+    }
+
     ResultActions openBids(long leagueId) throws Exception {
 
         return view(get("/api/league/{leagueId}/bid", leagueId));

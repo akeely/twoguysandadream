@@ -1,8 +1,10 @@
 package com.twoguysandadream.dal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
 
@@ -85,6 +87,50 @@ public class AuctionUserDaoTest extends DaoTestSupport {
 
         assertEquals("Owner Name", auctionUserDao.findOwner(id).orElse(null));
         assertTrue(auctionUserDao.findOwner(id + 1).isEmpty());
+    }
+
+    @Test
+    @DisplayName("are read with their display name and administrator flag")
+    void details() {
+
+        long id = insertUser("Owner Name", EMAIL);
+        jdbcTemplate.update("UPDATE passwd SET is_admin = TRUE WHERE id = ?", id);
+
+        AuctionUser user = auctionUserDao.findByEmail(EMAIL).orElseThrow();
+
+        assertEquals(id, user.id());
+        assertEquals(EMAIL, user.username());
+        assertEquals("Owner Name", user.name());
+        assertTrue(user.admin());
+    }
+
+    @Test
+    @DisplayName("are not administrators unless the flag is set")
+    void adminFlag() {
+
+        long id = insertUser("Owner Name", EMAIL);
+
+        assertFalse(auctionUserDao.isAdmin(id), "New users should not be administrators.");
+        assertFalse(auctionUserDao.isAdmin(id + 1), "A missing user should not be an administrator.");
+
+        jdbcTemplate.update("UPDATE passwd SET is_admin = TRUE WHERE id = ?", id);
+
+        assertTrue(auctionUserDao.isAdmin(id));
+        assertTrue(auctionUserDao.findByEmail(EMAIL).orElseThrow().admin());
+    }
+
+    @Test
+    @DisplayName("are listed for the administrator")
+    void findAll() {
+
+        long id = insertUser("Owner Name", EMAIL);
+        long otherId = insertUser("Other Owner", "other@example.com");
+
+        List<AuctionUser> users = auctionUserDao.findAll();
+
+        assertEquals(2, users.size());
+        assertTrue(users.stream().anyMatch(user -> user.id() == id && "Owner Name".equals(user.name())));
+        assertTrue(users.stream().anyMatch(user -> user.id() == otherId && "Other Owner".equals(user.name())));
     }
 
     private long insertUser(String name, String email) {

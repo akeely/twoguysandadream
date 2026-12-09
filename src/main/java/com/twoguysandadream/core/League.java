@@ -102,6 +102,16 @@ public class League {
             return description;
         }
 
+        /**
+         * The type with the given description, ignoring case, if there is one.
+         */
+        public static Optional<DraftType> parse(String description) {
+
+            return ImmutableList.copyOf(DraftType.values()).stream()
+                    .filter(t -> t.description.equalsIgnoreCase(description))
+                    .findAny();
+        }
+
         public static DraftType fromDescription(String description) {
 
             return ImmutableList.copyOf(DraftType.values()).stream()

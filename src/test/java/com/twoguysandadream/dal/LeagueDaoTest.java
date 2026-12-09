@@ -1,10 +1,12 @@
 package com.twoguysandadream.dal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -16,6 +18,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import com.google.common.collect.Iterables;
 import com.twoguysandadream.core.League;
 import com.twoguysandadream.core.LeagueSettings;
+import com.twoguysandadream.core.NewLeague;
+import com.twoguysandadream.core.Team;
 import com.twoguysandadream.resources.MissingResourceException;
 
 @DisplayName("Leagues")
@@ -68,6 +72,33 @@ public class LeagueDaoTest extends DaoTestSupport {
     void unknownLeague() {
 
         assertTrue(leagueDao.findOne(OTHER_LEAGUE_ID).isEmpty());
+        assertFalse(leagueDao.existsByName("unknown"));
+    }
+
+    @Test
+    @DisplayName("can be created with teams, a commissioner, and extra roster spots")
+    void createLeague() {
+
+        long otherOwnerId = OWNER_ID + 1;
+        jdbcTemplate.update("INSERT INTO passwd (id, name, email) VALUES (?, 'Owner', 'owner@example.com'), "
+                + "(?, 'Other Owner', 'other@example.com')", OWNER_ID, otherOwnerId);
+
+        long leagueId = leagueDao.create(new NewLeague("New League", "football", League.DraftType.AUCTION,
+                new BigDecimal("200"), 20, 5, 2, 8, OWNER_ID, List.of(
+                        new NewLeague.NewTeam(OWNER_ID, "Owner's Team"),
+                        new NewLeague.NewTeam(otherOwnerId, "Other Team"))));
+
+        League league = leagueDao.findOne(leagueId).orElseThrow();
+        assertEquals("New League", league.getName());
+        assertEquals(new BigDecimal("200"), league.getSettings().getBudget());
+        assertEquals(8, league.getSettings().getRosterSize(), "Football has 6 base spots plus 2 extra.");
+        assertEquals(2, league.getTeams().size());
+        assertEquals(1, league.getTeams().stream().filter(Team::commissioner).count());
+        assertTrue(league.getTeams().stream()
+                .filter(Team::commissioner)
+                .anyMatch(team -> "Owner's Team".equals(team.name())));
+        assertTrue(leagueDao.existsByName("New League"));
+        assertFalse(leagueDao.existsByName("Unknown League"));
     }
 
     @Nested

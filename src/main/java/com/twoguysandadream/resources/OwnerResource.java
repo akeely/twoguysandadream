@@ -24,7 +24,7 @@ public class OwnerResource {
         AuctionUser user = auctionUserRepository.findOrCreate(principal);
 
         return auctionUserRepository.findOwner(user.id())
-                .map(Owner::new)
+                .map(name -> new Owner(name, auctionUserRepository.isAdmin(user.id())))
                 .orElseThrow(() -> new MissingResourceException("owner [" + user.id() + "]"));
     }
 
@@ -32,13 +32,19 @@ public class OwnerResource {
     public static final class Owner {
 
         private final String name;
+        private final boolean admin;
 
-        public Owner(String name) {
+        public Owner(String name, boolean admin) {
             this.name = name;
+            this.admin = admin;
         }
 
         public String getName() {
             return name;
+        }
+
+        public boolean isAdmin() {
+            return admin;
         }
     }
 }

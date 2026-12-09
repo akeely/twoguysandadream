@@ -38,10 +38,12 @@ public class OwnerResourceTest {
     public void testGetOwner() throws Exception {
 
         when(userRepository.findOwner(USER_ID)).thenReturn(Optional.of("Owner Name"));
+        when(userRepository.isAdmin(USER_ID)).thenReturn(true);
 
         mockMvc.perform(get("/api/owner/me"))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.name").value("Owner Name"));
+            .andExpect(jsonPath("$.name").value("Owner Name"))
+            .andExpect(jsonPath("$.admin").value(true));
     }
 
     @Test
