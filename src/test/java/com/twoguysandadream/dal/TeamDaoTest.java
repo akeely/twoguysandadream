@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import com.twoguysandadream.core.LeagueSummary;
 import com.twoguysandadream.core.RosteredPlayer;
 import com.twoguysandadream.core.Team;
 
@@ -66,6 +67,18 @@ public class TeamDaoTest extends DaoTestSupport {
 
         assertEquals(TEAM_ID, teamDao.findByOwner(LEAGUE_ID, OWNER_ID).map(Team::id).orElse(null));
         assertTrue(teamDao.findByOwner(LEAGUE_ID, 999).isEmpty());
+    }
+
+    @Test
+    @DisplayName("list the leagues an owner belongs to, newest first")
+    void leaguesByOwner() {
+
+        insertTeam(LEAGUE_ID, TEAM_ID, OWNER_ID, 1);
+        insertTeam(OTHER_LEAGUE_ID, OTHER_TEAM_ID, OWNER_ID, 1);
+
+        assertEquals(List.of(new LeagueSummary(OTHER_LEAGUE_ID, "league" + OTHER_LEAGUE_ID),
+                new LeagueSummary(LEAGUE_ID, "league" + LEAGUE_ID)),
+            teamDao.findLeaguesByOwner(OWNER_ID));
     }
 
     @Nested

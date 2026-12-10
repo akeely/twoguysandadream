@@ -2,6 +2,7 @@ package com.twoguysandadream.dal;
 
 import com.google.common.collect.ImmutableMap;
 import com.twoguysandadream.core.Player;
+import com.twoguysandadream.core.LeagueSummary;
 import com.twoguysandadream.core.Position;
 import com.twoguysandadream.core.RosteredPlayer;
 import com.twoguysandadream.core.Team;
@@ -37,6 +38,8 @@ public class TeamDao implements TeamRepository {
     private String findOneQuery;
     @Value("${team.findByOwner}")
     private String findByOwnerQuery;
+    @Value("${team.findLeaguesByOwner}")
+    private String findLeaguesByOwnerQuery;
     @Value("${team.save}")
     private String saveQuery;
     @Value("${team.incrementAdds}")
@@ -93,6 +96,14 @@ public class TeamDao implements TeamRepository {
         } catch (EmptyResultDataAccessException e) {
             return Optional.empty();
         }
+    }
+
+    @Override
+    public List<LeagueSummary> findLeaguesByOwner(long ownerId) {
+
+        return jdbcTemplate.query(findLeaguesByOwnerQuery,
+                Collections.singletonMap("ownerId", ownerId),
+                (rs, rowNum) -> new LeagueSummary(rs.getLong("id"), rs.getString("name")));
     }
 
     @Override public void update(long leagueId, Team team) {

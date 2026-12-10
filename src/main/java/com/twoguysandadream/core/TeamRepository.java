@@ -14,6 +14,11 @@ public interface TeamRepository {
 
     Optional<Team> findByOwner(long leagueId, long ownerId);
 
+    /**
+     * Find leagues that have a team owned by the given user, most recently created first.
+     */
+    List<LeagueSummary> findLeaguesByOwner(long ownerId);
+
     void update(long leagueId, Team team);
 
     void incrementAdds(long leagueId, long teamId);
