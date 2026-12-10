@@ -32,7 +32,7 @@ public class LeagueResource {
         this.userRepository = userRepository;
     }
 
-    @GetMapping(path = "/{leagueId}")
+    @GetMapping(path = {"/{leagueId}", "/{leagueId}/"})
     public League findOne(@PathVariable long leagueId) throws MissingResourceException {
         return leagueRepository.findOne(leagueId)
                 .orElseThrow(() -> new MissingResourceException("league: " + leagueId));
@@ -44,12 +44,14 @@ public class LeagueResource {
 
         AuctionUser user = userRepository.findOrCreate(principal);
 
-        user.getId()
-                .flatMap(id -> teamRepository.findByOwner(leagueId, id))
-                .filter(Team::isCommissioner)
+        teamRepository.findByOwner(leagueId, user.id())
+                .filter(Team::commissioner)
                 .orElseThrow(() -> new AuthorizationException("Must be commissioner to update draft status."));
 
-        leagueRepository.updateDraftStatus(leagueId, League.DraftStatus.fromDescription(draftStatus.getStatus()));
+        League.DraftStatus newStatus = League.DraftStatus.parse(draftStatus.getStatus())
+                .orElseThrow(() -> new InvalidArgumentException("Unknown draft status: " + draftStatus.getStatus()));
+
+        leagueRepository.updateDraftStatus(leagueId, newStatus);
     }
 
     private static class DraftStatusDto {

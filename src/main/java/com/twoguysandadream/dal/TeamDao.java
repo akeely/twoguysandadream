@@ -39,6 +39,12 @@ public class TeamDao implements TeamRepository {
     private String findByOwnerQuery;
     @Value("${team.save}")
     private String saveQuery;
+    @Value("${team.incrementAdds}")
+    private String incrementAddsQuery;
+    @Value("${team.decrementAdds}")
+    private String decrementAddsQuery;
+    @Value("${team.updateAdds}")
+    private String updateAddsQuery;
     @Value("${team.findRosters}")
     private String findRostersQuery;
 
@@ -94,14 +100,46 @@ public class TeamDao implements TeamRepository {
         jdbcTemplate.update(saveQuery, buildParams(leagueId, team));
     }
 
+    @Override
+    public void incrementAdds(long leagueId, long teamId) {
+
+        jdbcTemplate.update(incrementAddsQuery, buildTeamParams(leagueId, teamId));
+    }
+
+    @Override
+    public boolean decrementAdds(long leagueId, long teamId) {
+
+        return jdbcTemplate.update(decrementAddsQuery, buildTeamParams(leagueId, teamId)) > 0;
+    }
+
+    @Override
+    public boolean updateAdds(long leagueId, long teamId, int adds) {
+
+        Map<String, Object> params = ImmutableMap.<String, Object>builder()
+                .put("leagueId", leagueId)
+                .put("teamId", teamId)
+                .put("adds", adds)
+                .build();
+
+        return jdbcTemplate.update(updateAddsQuery, params) > 0;
+    }
+
+    private Map<String, Long> buildTeamParams(long leagueId, long teamId) {
+
+        return ImmutableMap.<String, Long>builder()
+            .put("leagueId", leagueId)
+            .put("teamId", teamId)
+            .build();
+    }
+
     private SqlParameterSource buildParams(long leagueId, Team team) {
 
         Map<String, Object> params = ImmutableMap.<String, Object>builder()
             .put("leagueId", leagueId)
-            .put("teamId", team.getId())
-            .put("adds", team.getAdds())
-            .put("name", team.getName())
-            .put("budgetAdjustment", team.getBudgetAdjustment())
+            .put("teamId", team.id())
+            .put("adds", team.adds())
+            .put("name", team.name())
+            .put("budgetAdjustment", team.budgetAdjustment())
             .build();
 
         return new MapSqlParameterSource(params);

@@ -6,6 +6,8 @@ import com.twoguysandadream.core.BidRepository;
 import com.twoguysandadream.core.League;
 import com.twoguysandadream.core.LeagueRepository;
 import com.twoguysandadream.core.LeagueSettings;
+import com.twoguysandadream.core.NewLeague;
+import com.twoguysandadream.core.Sport;
 import com.twoguysandadream.core.Team;
 import com.twoguysandadream.core.TeamRepository;
 import com.twoguysandadream.resources.MissingResourceException;
@@ -14,13 +16,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.BeanPropertyRowMapper;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
@@ -38,10 +43,20 @@ public class LeagueDao implements LeagueRepository {
     private String findOneQuery;
     @Value("${league.findOneByName}")
     private String findOneByNameQuery;
+    @Value("${league.existsByName}")
+    private String existsByNameQuery;
     @Value("${league.rosterSpots}")
     private String rosterSpotsQuery;
+    @Value("${league.create}")
+    private String createQuery;
+    @Value("${team.create}")
+    private String createTeamQuery;
+    @Value("${position.create}")
+    private String createPositionQuery;
     @Value("${league.updateDraftStatus}")
     private String updateDraftStatusQuery;
+    @Value("${league.updateSettings}")
+    private String updateSettingsQuery;
 
     @Autowired
     public LeagueDao(NamedParameterJdbcTemplate jdbcTemplate, BidRepository bidRepository,
@@ -65,6 +80,63 @@ public class LeagueDao implements LeagueRepository {
         Optional<LeagueMetadata> metadata = getMetadata(name);
 
         return metadata.map(this::getLeagueData);
+    }
+
+    @Override
+    public boolean existsByName(String name) {
+
+        Integer count = jdbcTemplate.queryForObject(existsByNameQuery,
+                Collections.singletonMap("leagueName", name), Integer.class);
+        return count != null && count > 0;
+    }
+
+    @Transactional
+    @Override
+    public long create(NewLeague league) {
+
+        String sport = league.sport().toLowerCase(Locale.ROOT);
+
+        Map<String, Object> leagueParams = ImmutableMap.<String, Object>builder()
+                .put("name", league.name())
+                .put("ownerId", league.ownerId())
+                .put("draftType", league.draftType().getDescription())
+                .put("sport", sport)
+                .put("maxTeams", String.valueOf(league.teams().size()))
+                .put("salaryCap", league.salaryCap())
+                .put("auctionLength", league.auctionLength())
+                .put("bidTimeExtension", league.bidTimeExtension())
+                .put("bidTimeBuffer", league.bidTimeBuffer())
+                .build();
+
+        GeneratedKeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbcTemplate.update(createQuery, new MapSqlParameterSource(leagueParams), keyHolder);
+        long leagueId = keyHolder.getKey().longValue();
+
+        for (NewLeague.NewTeam team : league.teams()) {
+            Map<String, Object> teamParams = ImmutableMap.<String, Object>builder()
+                    .put("ownerId", team.ownerId())
+                    .put("name", team.name())
+                    .put("leagueId", leagueId)
+                    .put("sport", sport)
+                    .build();
+
+            jdbcTemplate.update(createTeamQuery, teamParams);
+        }
+
+        int baseRosterSize = Sport.parse(sport)
+                .map(Sport::getBaseRosterSize)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown sport: " + sport));
+        int extraRosterSpots = league.rosterSize() - baseRosterSize;
+        for (int spot = 1; spot <= extraRosterSpots; spot++) {
+            Map<String, Object> positionParams = ImmutableMap.<String, Object>builder()
+                    .put("leagueId", leagueId)
+                    .put("position", "BN" + spot)
+                    .build();
+
+            jdbcTemplate.update(createPositionQuery, positionParams);
+        }
+
+        return leagueId;
     }
 
     @Transactional
@@ -92,6 +164,23 @@ public class LeagueDao implements LeagueRepository {
         }
     }
 
+    @Transactional
+    @Override
+    public void updateSettings(long id, long auctionLength, long bidTimeExtension, long bidTimeBuffer)
+            throws MissingResourceException {
+
+        Map<String, Object> params = ImmutableMap.<String, Object>builder()
+                .put("leagueId", id)
+                .put("auctionLength", auctionLength)
+                .put("bidTimeExtension", bidTimeExtension)
+                .put("bidTimeBuffer", bidTimeBuffer)
+                .build();
+
+        if (jdbcTemplate.update(updateSettingsQuery, params) == 0) {
+            throw new MissingResourceException("league=" + id);
+        }
+    }
+
     private void updateAllExpirationTimes(long id, long expirationTime) {
         bidRepository.findAll(id).stream()
                 .map(bid -> updateExpirationTime(bid, expirationTime))
@@ -100,7 +189,7 @@ public class LeagueDao implements LeagueRepository {
 
     private Bid updateExpirationTime(Bid bid, long expirationTime) {
 
-        return new Bid(bid.getTeamId(), bid.getTeam(), bid.getPlayer(), bid.getAmount(), expirationTime);
+        return new Bid(bid.teamId(), bid.team(), bid.player(), bid.amount(), expirationTime);
     }
 
     private League getLeagueData(LeagueMetadata metadata) {
@@ -124,7 +213,7 @@ public class LeagueDao implements LeagueRepository {
     private LeagueSettings getSettings(LeagueMetadata metadata) {
         int rosterSize = getRosterSize(metadata);
         return new LeagueSettings(rosterSize, metadata.getSalary_cap(), metadata.getAuction_length(),
-            metadata.getBid_time_ext(), metadata.getBid_time_ext());
+            metadata.getBid_time_ext(), metadata.getBid_time_buff());
     }
 
     private List<Team> getTeams(long leagueId) {
@@ -134,7 +223,8 @@ public class LeagueDao implements LeagueRepository {
 
     private int getRosterSize(LeagueMetadata metadata) {
 
-        Sport sport = Sport.valueOf(metadata.getSport().toUpperCase());
+        Sport sport = Sport.parse(metadata.getSport())
+                .orElseThrow(() -> new IllegalArgumentException("Unknown sport: " + metadata.getSport()));
 
         int additionalRosterSpots = jdbcTemplate.queryForObject(rosterSpotsQuery,
             Collections.singletonMap("leagueId", metadata.getId()), Integer.class);
@@ -249,18 +339,4 @@ public class LeagueDao implements LeagueRepository {
         }
     }
 
-    private enum Sport {
-
-        BASEBALL(8),
-        FOOTBALL(6);
-
-        private final int baseRosterSize;
-        Sport(int baseRosterSize) {
-            this.baseRosterSize = baseRosterSize;
-        }
-
-        public int getBaseRosterSize() {
-            return baseRosterSize;
-        }
-    }
 }

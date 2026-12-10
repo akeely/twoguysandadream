@@ -14,7 +14,6 @@ import com.twoguysandadream.core.LeagueRepository;
 import com.twoguysandadream.core.exception.BidException;
 import com.twoguysandadream.security.AuctionUser;
 import com.twoguysandadream.security.AuctionUserRepository;
-import com.twoguysandadream.security.NotRegisteredException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -61,10 +60,14 @@ public class BidResource {
         @RequestBody NewBid amount, @AuthenticationPrincipal Object principal)
         throws BidException, MissingResourceException {
 
+        if (amount.amount == null) {
+            throw new InvalidArgumentException("A bid amount is required.");
+        }
+
         AuctionUser user = userRepository.findOrCreate(principal);
 
-        LOGGER.info("Submitting bid of ${} for {} by {} ({}).", amount.amount, playerId, user.getUsername(),
-            user.getId());
+        LOGGER.info("Submitting bid of ${} for {} by {} ({}).", amount.amount, playerId, user.username(),
+            user.id());
 
         long teamId = getTeam(user, leagueId);
         bidService.acceptBid(leagueId, teamId, playerId, amount.amount);
@@ -89,18 +92,15 @@ public class BidResource {
     private List<Bid> getActiveBids(League league) {
 
         return league.getAuctionBoard().stream()
-            .filter(b -> b.getSecondsRemaining() > 0 || league.isPaused())
+            .filter(b -> !b.hasExpired() || league.isPaused())
             .collect(Collectors.toList());
     }
 
     private long getTeam(AuctionUser user, long leagueId) throws MissingResourceException {
 
-        return userRepository.findTeamId(toTeamId(user), leagueId)
-            .orElseThrow(() -> new MissingResourceException("team [" + "-" + user.getId() + "-" +leagueId + "]"));
-    }
-
-    private long toTeamId(AuctionUser user) {
-        return user.getId().orElseThrow(() -> new NotRegisteredException(user.getUsername()));
+        return userRepository.findTeamId(user.id(), leagueId)
+            .orElseThrow(() -> new MissingResourceException(
+                "team for user [" + user.id() + "] in league [" + leagueId + "]"));
     }
 
     private static class NewBid {

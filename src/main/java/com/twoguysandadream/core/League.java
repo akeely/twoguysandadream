@@ -2,6 +2,7 @@ package com.twoguysandadream.core;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -37,7 +38,7 @@ public class League {
     public Map<Long,TeamStatistics> getTeamStatistics() {
 
         return teams.stream()
-            .collect(Collectors.toMap(Team::getId, this::toStatistics));
+            .collect(Collectors.toMap(Team::id, this::toStatistics));
     }
 
     public List<Team> getTeams() {
@@ -83,7 +84,7 @@ public class League {
     }
 
     private TeamStatistics toStatistics(Team team) {
-        return new TeamStatistics(team, settings);
+        return TeamStatistics.forTeam(team, settings);
     }
 
     public enum DraftType {
@@ -99,6 +100,16 @@ public class League {
 
         public String getDescription() {
             return description;
+        }
+
+        /**
+         * The type with the given description, ignoring case, if there is one.
+         */
+        public static Optional<DraftType> parse(String description) {
+
+            return ImmutableList.copyOf(DraftType.values()).stream()
+                    .filter(t -> t.description.equalsIgnoreCase(description))
+                    .findAny();
         }
 
         public static DraftType fromDescription(String description) {
@@ -129,11 +140,22 @@ public class League {
             return description;
         }
 
-        public static DraftStatus fromDescription(String description) {
+        /**
+         * The status with the given description, ignoring case, if there is one.
+         */
+        public static Optional<DraftStatus> parse(String description) {
 
             return ImmutableList.copyOf(DraftStatus.values()).stream()
                     .filter(s -> s.description.equalsIgnoreCase(description))
-                    .findAny()
+                    .findAny();
+        }
+
+        /**
+         * The status with the given description, ignoring case, or open if there isn't one.
+         */
+        public static DraftStatus fromDescription(String description) {
+
+            return parse(description)
                     .orElseGet(() -> {
                         LOG.warn("Unknown draft status description: {}.", description);
                         return OPEN;

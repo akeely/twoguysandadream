@@ -15,4 +15,20 @@ public interface TeamRepository {
     Optional<Team> findByOwner(long leagueId, long ownerId);
 
     void update(long leagueId, Team team);
+
+    void incrementAdds(long leagueId, long teamId);
+
+    /**
+     * Use one of the team's adds.
+     *
+     * @return true if an add was used, false if the team has no adds remaining.
+     */
+    boolean decrementAdds(long leagueId, long teamId);
+
+    /**
+     * Set the number of adds a team has.
+     *
+     * @return true if the team exists in the league and was updated.
+     */
+    boolean updateAdds(long leagueId, long teamId, int adds);
 }

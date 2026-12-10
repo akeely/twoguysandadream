@@ -1,9 +1,14 @@
 spring:
+  datasource:
+    # Local development database only.
+    username: root
+    password: root
   thymeleaf:
     cache: false
 
 logging:
-  file: build/logs/tgaad.log
+  file:
+    name: build/logs/tgaad.log
   level:
     ROOT: INFO
 

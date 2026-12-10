@@ -11,11 +11,29 @@
        FROM leagues
        WHERE name = :leagueName
     ]]></entry>
+    <entry key="league.existsByName"><![CDATA[
+       SELECT COUNT(*) FROM leagues WHERE name = :leagueName
+    ]]></entry>
     <entry key="league.rosterSpots"><![CDATA[
        SELECT COUNT(*) FROM positions WHERE leagueid = :leagueId
     ]]></entry>
+    <entry key="league.create"><![CDATA[
+       INSERT INTO leagues
+           (name, ownerid, draft_type, draft_status, sport, max_teams, salary_cap, auction_length, bid_time_ext,
+            bid_time_buff)
+       VALUES
+           (:name, :ownerId, :draftType, 'open', :sport, :maxTeams, :salaryCap, :auctionLength, :bidTimeExtension,
+            :bidTimeBuffer)
+    ]]></entry>
     <entry key="league.updateDraftStatus"><![CDATA[
        UPDATE leagues SET draft_status = :draftStatus WHERE id = :leagueId
+    ]]></entry>
+    <entry key="league.updateSettings"><![CDATA[
+       UPDATE leagues
+       SET auction_length = :auctionLength,
+           bid_time_ext = :bidTimeExtension,
+           bid_time_buff = :bidTimeBuffer
+       WHERE id = :leagueId
     ]]></entry>
     <entry key="team.findAll"><![CDATA[
        SELECT t.id,t.name,t.num_adds,t.money_plusminus,(l.ownerid = t.ownerid) AS is_commissioner
@@ -40,9 +58,32 @@
        WHERE t.leagueid = :leagueId
          AND t.ownerid = :ownerId
     ]]></entry>
+    <entry key="team.create"><![CDATA[
+       INSERT INTO teams (ownerid, name, leagueid, num_adds, money_plusminus, sport)
+       VALUES (:ownerId, :name, :leagueId, 0, 0, :sport)
+    ]]></entry>
     <entry key="team.save"><![CDATA[
        UPDATE teams
        SET name = :name, num_adds = :adds, money_plusminus = :budgetAdjustment
+       WHERE leagueid = :leagueId
+         AND id = :teamId
+    ]]></entry>
+    <entry key="team.incrementAdds"><![CDATA[
+       UPDATE teams
+       SET num_adds = num_adds + 1
+       WHERE leagueid = :leagueId
+         AND id = :teamId
+    ]]></entry>
+    <entry key="team.decrementAdds"><![CDATA[
+       UPDATE teams
+       SET num_adds = num_adds - 1
+       WHERE leagueid = :leagueId
+         AND id = :teamId
+         AND num_adds > 0
+    ]]></entry>
+    <entry key="team.updateAdds"><![CDATA[
+       UPDATE teams
+       SET num_adds = :adds
        WHERE leagueid = :leagueId
          AND id = :teamId
     ]]></entry>
@@ -55,6 +96,18 @@
          ON t.id=pw.teamid
        WHERE pw.leagueid = :leagueId
     ]]></entry>
+    <entry key="position.create"><![CDATA[
+       INSERT INTO positions (leagueid, position) VALUES (:leagueId, :position)
+    ]]></entry>
+    <entry key="user.findByEmail"><![CDATA[
+       SELECT id, name, email, is_admin FROM passwd WHERE email = :email
+    ]]></entry>
+    <entry key="user.findAll"><![CDATA[
+       SELECT id, name, email, is_admin FROM passwd ORDER BY name, email
+    ]]></entry>
+    <entry key="user.isAdmin"><![CDATA[
+       SELECT is_admin FROM passwd WHERE id = :userId
+    ]]></entry>
     <entry key="user.create"><![CDATA[
        INSERT INTO passwd (name, email) VALUES ('Tmp User', :email)
     ]]></entry>
@@ -65,19 +118,19 @@
        SELECT name FROM passwd WHERE id=:userId
     ]]></entry>
     <entry key="bid.findAll"><![CDATA[
-       SELECT ap.leagueId,p.playerid,p.name,p.position,p.team AS realTeam, p.`rank`, t.id AS teamId,t.name AS team,ap.price,ap.time
+       SELECT ap.leagueId,p.playerid,p.name,p.position,p.team AS realTeam, p.`rank`, ap.teamid AS teamId,t.name AS team,ap.price,ap.time
        FROM auction_players ap
        JOIN players p
          ON ap.playerid=p.playerid
-       JOIN teams t
+       LEFT JOIN teams t
          ON ap.teamid=t.id
     ]]></entry>
     <entry key="bid.findAllByLeague"><![CDATA[
-       SELECT p.playerid,p.name,p.position,p.team AS realTeam, p.`rank`, t.id AS teamId,t.name AS team,ap.price,ap.time
+       SELECT p.playerid,p.name,p.position,p.team AS realTeam, p.`rank`, ap.teamid AS teamId,t.name AS team,ap.price,ap.time
        FROM auction_players ap
        JOIN players p
          ON ap.playerid=p.playerid
-       JOIN teams t
+       LEFT JOIN teams t
          ON ap.teamid=t.id
        WHERE ap.leagueid = :leagueId
     ]]></entry>
@@ -93,10 +146,24 @@
        VALUES
            (:playerId, :amount, :expirationTime,'NA', :teamId, :leagueId);
     ]]></entry>
+    <!--
+        bid.replace and bid.remove only apply if the stored bid still has the expected price and leading team, so a
+        concurrent bid is never silently overwritten or awarded with stale data. A missing team is compared as 0.
+    -->
+    <entry key="bid.replace"><![CDATA[
+       UPDATE auction_players
+       SET time=:expirationTime, teamid=:teamId, price=:amount
+       WHERE playerid=:playerId
+         AND leagueid=:leagueId
+         AND price=:existingAmount
+         AND COALESCE(teamid, 0)=:existingTeamId
+    ]]></entry>
     <entry key="bid.remove"><![CDATA[
        DELETE FROM auction_players
        WHERE playerid=:playerId
          AND leagueid=:leagueId
+         AND price=:existingAmount
+         AND COALESCE(teamid, 0)=:existingTeamId
     ]]></entry>
     <entry key="player.findOne"><![CDATA[
        SELECT playerid,name,position,team,`rank` FROM players WHERE playerid=:playerId AND active=1

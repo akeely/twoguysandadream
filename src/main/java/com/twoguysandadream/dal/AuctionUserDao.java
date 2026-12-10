@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
@@ -24,6 +25,17 @@ public class AuctionUserDao implements AuctionUserRepository {
 
     private static final Logger LOG = LoggerFactory.getLogger(AuctionUserDao.class);
 
+    private static final String TEMPORARY_NAME = "Tmp User";
+
+    private static final RowMapper<AuctionUser> USER_ROW_MAPPER = (rs, rowNum) -> new AuctionUser(
+            rs.getLong("id"), rs.getString("email"), rs.getString("name"), rs.getBoolean("is_admin"));
+
+    @Value("${user.findByEmail}")
+    private String findByEmailQuery;
+    @Value("${user.findAll}")
+    private String findAllQuery;
+    @Value("${user.isAdmin}")
+    private String isAdminQuery;
     @Value("${user.create}")
     private String createQuery;
     @Value("${user.findTeam}")
@@ -60,15 +72,29 @@ public class AuctionUserDao implements AuctionUserRepository {
     @Override
     public Optional<AuctionUser> findByEmail(String email) {
 
-        String query = "SELECT id FROM passwd WHERE email=:email";
-
         SqlParameterSource params = new MapSqlParameterSource("email", email);
 
         try {
-            long id = jdbcTemplate.queryForObject(query, params, Long.class);
-            return Optional.of(new AuctionUser(id, email));
+            return Optional.of(jdbcTemplate.queryForObject(findByEmailQuery, params, USER_ROW_MAPPER));
         } catch (EmptyResultDataAccessException e) {
             return Optional.empty();
+        }
+    }
+
+    @Override
+    public List<AuctionUser> findAll() {
+
+        return jdbcTemplate.query(findAllQuery, USER_ROW_MAPPER);
+    }
+
+    @Override
+    public boolean isAdmin(long userId) {
+
+        try {
+            return Boolean.TRUE.equals(jdbcTemplate.queryForObject(isAdminQuery,
+                    Collections.singletonMap("userId", userId), Boolean.class));
+        } catch (EmptyResultDataAccessException e) {
+            return false;
         }
     }
 
@@ -109,7 +135,7 @@ public class AuctionUserDao implements AuctionUserRepository {
         jdbcTemplate.update(createQuery, params, keyHolder);
         long id = keyHolder.getKey().longValue();
 
-        return new AuctionUser(id, email);
+        return new AuctionUser(id, email, TEMPORARY_NAME, false);
     }
 
     private SqlParameterSource buildParams(String email) {

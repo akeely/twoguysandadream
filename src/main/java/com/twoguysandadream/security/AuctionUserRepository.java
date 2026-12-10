@@ -1,5 +1,6 @@
 package com.twoguysandadream.security;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 
@@ -26,6 +27,21 @@ public interface AuctionUserRepository {
      * @return The user.
      */
     Optional<AuctionUser> findByEmail(String email);
+
+    /**
+     * Find all registered users.
+     *
+     * @return Every user, ordered by display name and email address.
+     */
+    List<AuctionUser> findAll();
+
+    /**
+     * Whether the given user is an administrator.
+     *
+     * @param userId The user to check.
+     * @return true if the user exists and has the administrator flag set.
+     */
+    boolean isAdmin(long userId);
 
     /**
      * Find the team associated with the current user in the given league.

@@ -38,8 +38,8 @@ public class RosteredPlayerDao implements RosteredPlayerRepository {
         Map<String, Object> params = ImmutableMap.<String, Object>builder()
                 .put("leagueId", leagueId)
                 .put("teamId", teamId)
-                .put("playerId", player.getPlayer().getId())
-                .put("price", player.getCost())
+                .put("playerId", player.player().id())
+                .put("price", player.cost())
                 .put("time", String.valueOf(System.currentTimeMillis()))
                 .build();
 

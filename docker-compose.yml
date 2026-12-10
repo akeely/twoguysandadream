@@ -1,0 +1,31 @@
+# Local development services. The application itself runs via Maven with the `local` profile.
+#
+#   docker compose up -d --wait
+#
+# MySQL is used by the application and WireMock stands in for Google's OAuth endpoints.
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: auction
+    ports:
+      - "3306:3306"
+    volumes:
+      - tgaad-mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  wiremock:
+    image: wiremock/wiremock:3.9.1
+    command: ["--global-response-templating"]
+    ports:
+      - "8081:8080"
+    volumes:
+      - ./local/wiremock:/home/wiremock
+
+volumes:
+  tgaad-mysql:

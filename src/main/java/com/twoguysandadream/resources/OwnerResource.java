@@ -19,26 +19,32 @@ public class OwnerResource {
     }
 
     @GetMapping("/me")
-    public Owner getOwner( @AuthenticationPrincipal Object principal) {
+    public Owner getOwner(@AuthenticationPrincipal Object principal) throws MissingResourceException {
 
         AuctionUser user = auctionUserRepository.findOrCreate(principal);
 
-        return auctionUserRepository.findOwner(user.getId().get())
-                .map(Owner::new)
-                .orElseThrow(() -> new IllegalStateException("Must be logged in."));
+        return auctionUserRepository.findOwner(user.id())
+                .map(name -> new Owner(name, auctionUserRepository.isAdmin(user.id())))
+                .orElseThrow(() -> new MissingResourceException("owner [" + user.id() + "]"));
     }
 
 
     public static final class Owner {
 
         private final String name;
+        private final boolean admin;
 
-        public Owner(String name) {
+        public Owner(String name, boolean admin) {
             this.name = name;
+            this.admin = admin;
         }
 
         public String getName() {
             return name;
+        }
+
+        public boolean isAdmin() {
+            return admin;
         }
     }
 }
