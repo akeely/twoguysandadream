@@ -58,6 +58,14 @@
        WHERE t.leagueid = :leagueId
          AND t.ownerid = :ownerId
     ]]></entry>
+    <entry key="team.findLeaguesByOwner"><![CDATA[
+       SELECT l.id, l.name
+       FROM teams t
+       JOIN leagues l
+         ON t.leagueid = l.id
+       WHERE t.ownerid = :ownerId
+       ORDER BY l.id DESC
+    ]]></entry>
     <entry key="team.create"><![CDATA[
        INSERT INTO teams (ownerid, name, leagueid, num_adds, money_plusminus, sport)
        VALUES (:ownerId, :name, :leagueId, 0, 0, :sport)
