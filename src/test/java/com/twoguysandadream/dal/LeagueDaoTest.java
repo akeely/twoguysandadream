@@ -207,6 +207,20 @@ public class LeagueDaoTest extends DaoTestSupport {
             assertThrows(MissingResourceException.class,
                 () -> leagueDao.updateDraftStatus(OTHER_LEAGUE_ID, League.DraftStatus.PAUSED));
         }
+
+        @Test
+        @DisplayName("closed, which finalizes the drafted roster")
+        void closeFinalizesRoster() throws Exception {
+
+            insertRosteredPlayer(LEAGUE_ID, TEAM_ID, PLAYER_ID, "5");
+
+            leagueDao.updateDraftStatus(LEAGUE_ID, League.DraftStatus.CLOSED);
+
+            Integer count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM final_rosters "
+                    + "WHERE leagueid = ? AND teamid = ? AND playerid = ?", Integer.class,
+                LEAGUE_ID, TEAM_ID, PLAYER_ID);
+            assertEquals(1, count);
+        }
     }
 
     private League league() {

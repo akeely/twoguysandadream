@@ -31,6 +31,10 @@ import org.springframework.test.web.servlet.ResultActions;
 import com.twoguysandadream.core.League;
 import com.twoguysandadream.core.LeagueRepository;
 import com.twoguysandadream.core.LeagueSettings;
+import com.twoguysandadream.core.KeeperRepository;
+import com.twoguysandadream.core.KeeperService;
+import com.twoguysandadream.core.KeeperSettings;
+import com.twoguysandadream.core.KeeperSlot;
 import com.twoguysandadream.core.Team;
 import com.twoguysandadream.core.TeamRepository;
 import com.twoguysandadream.security.AuctionUser;
@@ -48,6 +52,8 @@ public class CommissionerResourceTest {
     @Mock private LeagueRepository leagueRepository;
     @Mock private TeamRepository teamRepository;
     @Mock private AuctionUserRepository userRepository;
+    @Mock private KeeperService keeperService;
+    @Mock private KeeperRepository keeperRepository;
 
     private MockMvc mockMvc;
 
@@ -55,7 +61,8 @@ public class CommissionerResourceTest {
     public void setUp() {
 
         mockMvc = ResourceTestSupport.mockMvc(
-                new CommissionerResource(leagueRepository, teamRepository, userRepository));
+                new CommissionerResource(leagueRepository, teamRepository, userRepository, keeperService,
+                        keeperRepository));
         lenient().when(userRepository.findOrCreate(any())).thenReturn(new AuctionUser(USER_ID, "user@example.com"));
     }
 
@@ -313,6 +320,68 @@ public class CommissionerResourceTest {
                     .andExpect(status().isForbidden());
 
             verify(teamRepository, never()).updateAdds(anyLong(), anyLong(), anyInt());
+        }
+    }
+
+    @Nested
+    @DisplayName("keeper settings")
+    class KeeperSettingsTests {
+
+        @Test
+        @DisplayName("shows the keeper rules and whether keeper selection is available")
+        void showsKeeperSettings() throws Exception {
+
+            givenCommissioner(true);
+            givenLeague(league(League.DraftStatus.CLOSED, 60, 30, 10));
+            KeeperSettings settings = keeperSettings();
+            when(keeperRepository.isFinalized(LEAGUE_ID)).thenReturn(true);
+            when(keeperService.getSettings(LEAGUE_ID)).thenReturn(settings);
+
+            mockMvc.perform(get("/api/league/{leagueId}/commissioner/keepers", LEAGUE_ID))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.finalized").value(true))
+                    .andExpect(jsonPath("$.settings.increase").value(1.1))
+                    .andExpect(jsonPath("$.settings.locked").value(false))
+                    .andExpect(jsonPath("$.settings.slots[0].minYears").value(1))
+                    .andExpect(jsonPath("$.settings.slots[0].maxYears").value(3))
+                    .andExpect(jsonPath("$.settings.slots[0].contracts").value(1))
+                    .andExpect(jsonPath("$.settings.faPrices.C").value(3))
+                    .andExpect(jsonPath("$.contractTypes[0].type").value("A"));
+        }
+
+        @Test
+        @DisplayName("is forbidden for other teams")
+        void keeperSettingsForbidden() throws Exception {
+
+            givenCommissioner(false);
+
+            mockMvc.perform(get("/api/league/{leagueId}/commissioner/keepers", LEAGUE_ID))
+                    .andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("saves the keeper rules for the commissioner")
+        void savesKeeperSettings() throws Exception {
+
+            givenCommissioner(true);
+            givenLeague(league(League.DraftStatus.CLOSED, 60, 30, 10));
+            when(keeperService.updateSettings(anyLong(), any())).thenReturn(keeperSettings());
+            when(keeperService.getSettings(LEAGUE_ID)).thenReturn(keeperSettings());
+
+            mockMvc.perform(put("/api/league/{leagueId}/commissioner/keepers", LEAGUE_ID)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"increase\":1.1,\"locked\":false,"
+                            + "\"slots\":[{\"minYears\":1,\"maxYears\":3,\"contracts\":1}],"
+                            + "\"faPrices\":{\"C\":3}}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.settings.increase").value(1.1));
+
+            verify(keeperService).updateSettings(anyLong(), any());
+        }
+
+        private KeeperSettings keeperSettings() {
+            return new KeeperSettings(new BigDecimal("1.1"), false, List.of(new KeeperSlot(1, 3, 1)),
+                    Collections.singletonMap("C", BigDecimal.valueOf(3)));
         }
     }
 

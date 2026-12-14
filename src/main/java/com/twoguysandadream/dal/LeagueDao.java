@@ -57,6 +57,10 @@ public class LeagueDao implements LeagueRepository {
     private String updateDraftStatusQuery;
     @Value("${league.updateSettings}")
     private String updateSettingsQuery;
+    @Value("${league.finalizeRoster.delete}")
+    private String deleteFinalRosterQuery;
+    @Value("${league.finalizeRoster}")
+    private String finalizeRosterQuery;
 
     @Autowired
     public LeagueDao(NamedParameterJdbcTemplate jdbcTemplate, BidRepository bidRepository,
@@ -152,6 +156,10 @@ public class LeagueDao implements LeagueRepository {
 
         jdbcTemplate.update(updateDraftStatusQuery, params);
 
+        if (newStatus.equals(League.DraftStatus.CLOSED)) {
+            finalizeRoster(id);
+        }
+
         if (league.getDraftStatus().equals(League.DraftStatus.PAUSED) && newStatus.equals(League.DraftStatus.OPEN)) {
             updateAllExpirationTimes(id, league.getSettings().getExpirationTime());
         }
@@ -162,6 +170,19 @@ public class LeagueDao implements LeagueRepository {
             // timestamps.
             updateAllExpirationTimes(id, System.currentTimeMillis() + DAY_IN_MILLIS);
         }
+    }
+
+    @Transactional
+    @Override
+    public void finalizeRoster(long id) throws MissingResourceException {
+
+        if (findOne(id).isEmpty()) {
+            throw new MissingResourceException("league=" + id);
+        }
+
+        Map<String, Object> params = Collections.singletonMap("leagueId", id);
+        jdbcTemplate.update(deleteFinalRosterQuery, params);
+        jdbcTemplate.update(finalizeRosterQuery, params);
     }
 
     @Transactional

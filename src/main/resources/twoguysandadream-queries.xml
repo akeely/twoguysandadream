@@ -198,4 +198,126 @@
             (leagueId, teamId, playerId, price, time)
         VALUES (:leagueId, :teamId, :playerId, :price, :time)
     ]]></entry>
+    <entry key="league.finalizeRoster.delete"><![CDATA[
+       DELETE FROM final_rosters WHERE leagueid = :leagueId
+    ]]></entry>
+    <!--
+        Finalizing copies the completed draft roster into final_rosters. The upsert lets the commissioner close the
+        draft again after a correction without creating duplicates.
+    -->
+    <entry key="league.finalizeRoster"><![CDATA[
+       INSERT INTO final_rosters (leagueid, teamid, playerid, price, time)
+       SELECT pw.leagueid, pw.teamid, pw.playerid, pw.price, pw.time
+       FROM players_won pw
+       WHERE pw.leagueid = :leagueId
+         AND NOT EXISTS (SELECT 1 FROM final_rosters f
+                         WHERE f.leagueid = pw.leagueid AND f.playerid = pw.playerid)
+    ]]></entry>
+    <!--
+        A league is only eligible for keeper selection once its draft is closed and its roster has been finalized.
+    -->
+    <entry key="keeper.isFinalized"><![CDATA[
+       SELECT COUNT(*)
+       FROM leagues l
+       JOIN final_rosters f
+         ON f.leagueid = l.id
+       WHERE l.id = :leagueId
+         AND l.draft_status = 'closed'
+    ]]></entry>
+    <entry key="keeper.leagueSport"><![CDATA[
+       SELECT sport FROM leagues WHERE id = :leagueId
+    ]]></entry>
+    <entry key="keeper.settings.find"><![CDATA[
+       SELECT keeper_increase, keepers_locked FROM keeper_settings WHERE leagueid = :leagueId
+    ]]></entry>
+    <entry key="keeper.settings.save"><![CDATA[
+       INSERT INTO keeper_settings (leagueid, keeper_increase, keepers_locked)
+       VALUES (:leagueId, :keeperIncrease, :keepersLocked) AS new
+       ON DUPLICATE KEY UPDATE keeper_increase = new.keeper_increase, keepers_locked = new.keepers_locked
+    ]]></entry>
+    <entry key="keeper.slot.findAll"><![CDATA[
+       SELECT min_years, max_years, num_contracts
+       FROM keeper_slot_settings
+       WHERE leagueid = :leagueId
+       ORDER BY max_years DESC, min_years
+    ]]></entry>
+    <entry key="keeper.slot.deleteAll"><![CDATA[
+       DELETE FROM keeper_slot_settings WHERE leagueid = :leagueId
+    ]]></entry>
+    <entry key="keeper.slot.create"><![CDATA[
+       INSERT INTO keeper_slot_settings (leagueid, min_years, max_years, num_contracts)
+       VALUES (:leagueId, :minYears, :maxYears, :numContracts)
+    ]]></entry>
+    <entry key="keeper.faPrice.findAll"><![CDATA[
+       SELECT position, price FROM keeper_fa_prices WHERE leagueid = :leagueId
+    ]]></entry>
+    <entry key="keeper.faPrice.deleteAll"><![CDATA[
+       DELETE FROM keeper_fa_prices WHERE leagueid = :leagueId
+    ]]></entry>
+    <entry key="keeper.faPrice.create"><![CDATA[
+       INSERT INTO keeper_fa_prices (leagueid, position, price)
+       VALUES (:leagueId, :position, :price)
+    ]]></entry>
+    <entry key="keeper.contract.findAll"><![CDATA[
+       SELECT playerid, teamid, contract_type, total_years, years_left, current_cost, broken, penalty, locked
+       FROM keeper_contracts
+       WHERE leagueid = :leagueId
+    ]]></entry>
+    <entry key="keeper.contract.save"><![CDATA[
+       INSERT INTO keeper_contracts
+           (leagueid, playerid, teamid, contract_type, total_years, years_left, current_cost, broken, penalty, locked)
+       VALUES
+           (:leagueId, :playerId, :teamId, :contractType, :totalYears, :yearsLeft, :currentCost, :broken, :penalty,
+            :locked) AS new
+       ON DUPLICATE KEY UPDATE teamid = new.teamid, contract_type = new.contract_type,
+           total_years = new.total_years, years_left = new.years_left, current_cost = new.current_cost,
+           broken = new.broken, penalty = new.penalty, locked = new.locked
+    ]]></entry>
+    <entry key="keeper.contract.deleteUnlockedForTeam"><![CDATA[
+       DELETE FROM keeper_contracts
+       WHERE leagueid = :leagueId
+         AND teamid = :teamId
+         AND locked = FALSE
+         AND NOT (years_left >= 0 AND years_left < total_years)
+    ]]></entry>
+    <entry key="keeper.contract.deleteUnlockedForPlayer"><![CDATA[
+       DELETE FROM keeper_contracts
+       WHERE leagueid = :leagueId
+         AND playerid = :playerId
+         AND locked = FALSE
+         AND NOT (years_left >= 0 AND years_left < total_years)
+    ]]></entry>
+    <entry key="keeper.tag.findAll"><![CDATA[
+       SELECT playerid, teamid, tag_type, cost, locked, active
+       FROM keeper_tags
+       WHERE leagueid = :leagueId
+    ]]></entry>
+    <entry key="keeper.tag.save"><![CDATA[
+       INSERT INTO keeper_tags (leagueid, playerid, teamid, tag_type, cost, locked, active)
+       VALUES (:leagueId, :playerId, :teamId, :tagType, :cost, :locked, :active) AS new
+       ON DUPLICATE KEY UPDATE teamid = new.teamid, tag_type = new.tag_type, cost = new.cost,
+           locked = new.locked, active = new.active
+    ]]></entry>
+    <entry key="keeper.tag.deleteUnlockedForTeam"><![CDATA[
+       DELETE FROM keeper_tags
+       WHERE leagueid = :leagueId
+         AND teamid = :teamId
+         AND locked = FALSE
+         AND active = TRUE
+    ]]></entry>
+    <entry key="keeper.finalRoster.findByTeam"><![CDATA[
+       SELECT p.playerid, p.name, p.position, p.team AS realTeam, p.`rank`, fw.price
+       FROM final_rosters fw
+       JOIN players p
+         ON fw.playerid = p.playerid
+       WHERE fw.leagueid = :leagueId
+         AND fw.teamid = :teamId
+    ]]></entry>
+    <entry key="keeper.finalRoster.findAll"><![CDATA[
+       SELECT p.playerid, p.name, p.position, p.team AS realTeam, p.`rank`, fw.price, fw.teamid
+       FROM final_rosters fw
+       JOIN players p
+         ON fw.playerid = p.playerid
+       WHERE fw.leagueid = :leagueId
+    ]]></entry>
 </properties>

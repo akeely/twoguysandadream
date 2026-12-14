@@ -31,7 +31,8 @@ public abstract class DaoTestSupport {
      * The tables used by the DAOs, emptied before each test.
      */
     private static final List<String> TABLES = List.of("leagues", "positions", "teams", "players", "auction_players",
-        "players_won", "passwd");
+        "players_won", "final_rosters", "keeper_settings", "keeper_slot_settings", "keeper_fa_prices",
+        "keeper_contracts", "keeper_tags", "passwd");
 
     @BeforeEach
     public void resetData() {
@@ -94,6 +95,12 @@ public abstract class DaoTestSupport {
 
         jdbcTemplate.update("INSERT INTO players_won (leagueid, teamid, playerid, price, time) VALUES (?, ?, ?, ?, '0')",
             leagueId, teamId, playerId, price);
+    }
+
+    protected void insertFinalRoster(long leagueId, long teamId, long playerId, String price) {
+
+        jdbcTemplate.update("INSERT INTO final_rosters (leagueid, teamid, playerid, price, time) "
+                + "VALUES (?, ?, ?, ?, '0')", leagueId, teamId, playerId, price);
     }
 
     protected Player player(long playerId) {

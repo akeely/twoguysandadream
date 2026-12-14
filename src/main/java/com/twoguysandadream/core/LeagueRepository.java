@@ -31,6 +31,13 @@ public interface LeagueRepository {
     void updateDraftStatus(long id, League.DraftStatus newStatus) throws MissingResourceException;
 
     /**
+     * Copy the league's completed draft roster into its final roster. Closing the draft does this automatically.
+     *
+     * @param id The league to finalize.
+     */
+    void finalizeRoster(long id) throws MissingResourceException;
+
+    /**
      * Change how long auctions run and when bids extend them.
      *
      * @param id The league to update.

@@ -1,6 +1,8 @@
 package com.twoguysandadream.resources;
 
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -10,6 +12,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.twoguysandadream.core.KeeperContractType;
+import com.twoguysandadream.core.KeeperRepository;
+import com.twoguysandadream.core.KeeperService;
+import com.twoguysandadream.core.KeeperSettings;
+import com.twoguysandadream.core.KeeperSlot;
 import com.twoguysandadream.core.League;
 import com.twoguysandadream.core.LeagueRepository;
 import com.twoguysandadream.core.LeagueSettings;
@@ -28,13 +35,17 @@ public class CommissionerResource {
     private final LeagueRepository leagueRepository;
     private final TeamRepository teamRepository;
     private final AuctionUserRepository userRepository;
+    private final KeeperService keeperService;
+    private final KeeperRepository keeperRepository;
 
     public CommissionerResource(LeagueRepository leagueRepository, TeamRepository teamRepository,
-            AuctionUserRepository userRepository) {
+            AuctionUserRepository userRepository, KeeperService keeperService, KeeperRepository keeperRepository) {
 
         this.leagueRepository = leagueRepository;
         this.teamRepository = teamRepository;
         this.userRepository = userRepository;
+        this.keeperService = keeperService;
+        this.keeperRepository = keeperRepository;
     }
 
     /**
@@ -116,6 +127,45 @@ public class CommissionerResource {
         }
 
         return toState(findLeague(leagueId));
+    }
+
+    /**
+     * The league's keeper rules: the yearly cost increase, contract types, and free agent prices.
+     */
+    @GetMapping("/keepers")
+    public KeeperSettingsResponse getKeeperSettings(@PathVariable long leagueId,
+            @AuthenticationPrincipal Object principal) throws MissingResourceException {
+
+        requireCommissioner(leagueId, principal);
+        return toKeeperSettings(leagueId);
+    }
+
+    /**
+     * Change the league's keeper rules.
+     */
+    @PutMapping("/keepers")
+    public KeeperSettingsResponse updateKeeperSettings(@PathVariable long leagueId,
+            @RequestBody KeeperSettingsRequest request, @AuthenticationPrincipal Object principal)
+            throws MissingResourceException {
+
+        requireCommissioner(leagueId, principal);
+
+        if (request == null) {
+            throw new InvalidArgumentException("Keeper settings are required.");
+        }
+
+        KeeperSettings settings = new KeeperSettings(request.increase(), Boolean.TRUE.equals(request.locked()),
+                request.slots(), request.faPrices());
+        keeperService.updateSettings(leagueId, settings);
+
+        return toKeeperSettings(leagueId);
+    }
+
+    private KeeperSettingsResponse toKeeperSettings(long leagueId) {
+
+        KeeperSettings settings = keeperService.getSettings(leagueId);
+        return new KeeperSettingsResponse(keeperRepository.isFinalized(leagueId), settings,
+                settings.contractTypes());
     }
 
     private League requireCommissioner(long leagueId, Object principal) throws MissingResourceException {
@@ -201,5 +251,19 @@ public class CommissionerResource {
      * A new number of adds for a team.
      */
     public record AddsRequest(Integer adds) {
+    }
+
+    /**
+     * The league's keeper rules and whether keeper selection is available yet.
+     */
+    public record KeeperSettingsResponse(boolean finalized, KeeperSettings settings,
+            List<KeeperContractType> contractTypes) {
+    }
+
+    /**
+     * New keeper rules.
+     */
+    public record KeeperSettingsRequest(BigDecimal increase, Boolean locked, List<KeeperSlot> slots,
+            Map<String, BigDecimal> faPrices) {
     }
 }
